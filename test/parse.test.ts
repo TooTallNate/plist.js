@@ -64,6 +64,12 @@ describe('parse()', () => {
       const parsed = parseFixture('<real>3.14</real>');
       expect(parsed).toBe(3.14);
     });
+
+    it('should parse +infinity and -infinity as written by Apple tools', () => {
+      expect(parseFixture('<real>+infinity</real>')).toBe(Infinity);
+      expect(parseFixture('<real>-infinity</real>')).toBe(-Infinity);
+      expect(parseFixture('<array><real>+infinity</real><real>nan</real></array>')).toEqual([Infinity, NaN]);
+    });
   });
 
   describe('string', () => {
