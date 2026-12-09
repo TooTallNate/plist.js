@@ -52,6 +52,16 @@ function isEmptyNode(node: Node): boolean {
   }
 }
 
+/**
+ * parseFloat() only understands "Infinity". Apple's XML writer emits
+ * "+infinity" and "-infinity" for infinite reals, which would parse as NaN.
+ */
+function parseReal(text: string): number {
+  const m = /^\s*([+-]?)inf(?:inity)?\s*$/i.exec(text);
+  if (m) return m[1] === "-" ? -Infinity : Infinity;
+  return parseFloat(text);
+}
+
 function invariant(test: boolean, message: string): asserts test {
   if (!test) {
     throw new Error(message);
@@ -209,7 +219,7 @@ function parsePlistXML(node: Node): PlistValue {
         res += node.childNodes[i].nodeValue;
       }
     }
-    return parseFloat(res);
+    return parseReal(res);
   } else if (node.nodeName === "data") {
     let res = "";
     if (isEmptyNode(node)) {
