@@ -188,6 +188,23 @@ describe('buildBinary roundtrip', () => {
 		// Should parse correctly even with deduplication
 		expect(parseBinary(binary)).toEqual(obj);
 	});
+
+	it('should size object refs to fit the object count', () => {
+		// an array of n - 1 different strings is n objects
+		const refSize = (n: number) => {
+			const plist = buildBinary(Array.from({ length: n - 1 }, (_, i) => `item ${i}`));
+			return plist[plist.length - 32 + 7];
+		};
+		expect(refSize(255)).toBe(1);
+		expect(refSize(256)).toBe(2);
+		expect(refSize(65535)).toBe(2);
+		expect(refSize(65536)).toBe(4);
+	});
+
+	it('should roundtrip more than 65536 objects', () => {
+		const arr = Array.from({ length: 70000 }, (_, i) => `item ${i}`);
+		expect(parseBinary(buildBinary(arr))).toEqual(arr);
+	});
 });
 
 describe('fixture files', () => {
