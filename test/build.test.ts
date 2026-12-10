@@ -39,6 +39,21 @@ describe('plist', () => {
 </plist>`);
     });
 
+    it('should write integers beyond 64 bits as reals', () => {
+      // CoreFoundation only reads an <integer> from -2^63 up to 2^64 - 1
+      expect(build(1e20)).toContain('<real>100000000000000000000</real>');
+      expect(build(2 ** 64)).toContain('<real>18446744073709552000</real>');
+      expect(build(-(2 ** 63) - 2048)).toContain('<real>-9223372036854778000</real>');
+      expect(parse(build(1e20))).toBe(1e20);
+    });
+
+    it('should write all digits of large integers', () => {
+      expect(build(2 ** 63)).toContain('<integer>9223372036854775808</integer>');
+      expect(build(-(2 ** 63))).toContain('<integer>-9223372036854775808</integer>');
+      expect(build(2 ** 64 - 2048)).toContain('<integer>18446744073709549568</integer>');
+      expect(parse(build(-(2 ** 63)))).toBe(-(2n ** 63n));
+    });
+
     it('should create a plist XML real from a BigInt', () => {
       const xml = build(BigInt('0x1fffffffffffff'));
       expect(xml).toBe(`<?xml version="1.0" encoding="UTF-8"?>
