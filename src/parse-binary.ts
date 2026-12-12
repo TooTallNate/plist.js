@@ -1,6 +1,11 @@
 import type { PlistValue } from './parse.js';
 import { assertSafeKey } from './safe-key.js';
 
+function asSafeNumber(value: bigint): number | bigint {
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : value;
+}
+
 const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
 function readSizedInt(view: DataView, offset: number, size: number): number {
@@ -151,16 +156,14 @@ export function parseBinary(data: Uint8Array): PlistValue {
           return readSizedInt(view, offset, byteCount);
         }
         if (byteCount === 8) {
-          const hi = view.getInt32(offset);
-          const lo = view.getUint32(offset + 4);
-          return hi * 0x100000000 + lo;
+          return asSafeNumber(view.getBigInt64(offset));
         }
         if (byteCount === 16) {
           // Written for values from 2^63 up to 2^64 - 1 (CoreFoundation,
           // plistlib); read as a signed 128 bit int like they do
           const hi = view.getBigInt64(offset);
           const lo = view.getBigUint64(offset + 8);
-          return Number((hi << 64n) | lo);
+          return asSafeNumber((hi << 64n) | lo);
         }
         throw new Error(`Unsupported int size: ${byteCount}`);
       }

@@ -33,7 +33,7 @@ describe('parseBinary', () => {
 			'62706c6973743030a3010203140000000000000000ffffffffffffffff13ffffffffffffffff1300000100000000' +
 			'00080c1d26000000000000010100000000000000040000000000000000000000000000002f';
 		const plist = Uint8Array.from(hex.match(/../g)!, (b) => parseInt(b, 16));
-		expect(parseBinary(plist)).toEqual([2 ** 64 - 1, -1, 2 ** 40]);
+		expect(parseBinary(plist)).toEqual([2n ** 64n - 1n, -1, 2 ** 40]);
 	});
 
 	it('should parse float64 reals', () => {
@@ -125,7 +125,7 @@ describe('buildBinary roundtrip', () => {
 			const plist = buildBinary(n);
 			// the top object is the first one, right after the 8-byte header
 			expect(plist[8]).toBe(0x13);
-			expect(parseBinary(plist)).toBe(n);
+			expect(parseBinary(plist)).toBe(Number.isSafeInteger(n) ? n : BigInt(n));
 		}
 	});
 

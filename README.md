@@ -137,7 +137,7 @@ writeFileSync('Info.plist', data);
 | Plist Type | JavaScript Type |
 |---|---|
 | `<string>` | `string` |
-| `<integer>` | `number` |
+| `<integer>` | `number` for safe integers, `bigint` otherwise |
 | `<real>` | `number` |
 | `<true/>` / `<false/>` | `boolean` |
 | `<date>` | `Date` |
@@ -168,7 +168,7 @@ Parse a plist. Format is auto-detected.
 
 ### `parseBinary(data)`
 
-Parse a binary plist (bplist00).
+Parse a binary plist (bplist00). Integers outside JavaScript’s safe integer range are returned as `bigint`.
 
 - **data**: `Uint8Array`
 - **returns**: `PlistValue`
@@ -205,6 +205,7 @@ Build a binary plist (bplist00).
 type PlistValue =
   | string
   | number
+  | bigint
   | boolean
   | Date
   | Uint8Array
