@@ -205,7 +205,13 @@ export function parseBinary(data: Uint8Array): PlistValue {
 
       case 0x8: { // UID
         const byteCount = size + 1;
-        return { UID: readSizedInt(view, offset, byteCount) } as unknown as PlistValue;
+        claim(offset, byteCount);
+        let uid = 0;
+        for (let i = 0; i < byteCount; i++) {
+          uid = uid * 256 + view.getUint8(offset + i);
+          if (uid > 0xffffffff) throw new RangeError('Binary plist UID exceeds 32 bits');
+        }
+        return { UID: uid };
       }
 
       case 0xa: { // array
