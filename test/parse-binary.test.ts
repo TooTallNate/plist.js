@@ -316,6 +316,10 @@ describe('fixture files', () => {
 			expect(() => parseBinary(rawBplist([[0xaf, 0x13, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]]))).toThrow(/past object area/);
 		});
 
+		it.each([0x22, 0x23])('rejects a truncated binary real with marker %i', marker => {
+			expect(() => parseBinary(rawBplist([[marker, 0, 0]]))).toThrow(/past object area/);
+		});
+
 		it('should reject circular references', () => {
 			expect(() => parseBinary(rawBplist([[0xa1, 0]]))).toThrow(/circular/);
 			expect(() => parseBinary(rawBplist([[0xa1, 1], [0xa1, 0]]))).toThrow(/circular/);
