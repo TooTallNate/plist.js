@@ -21,4 +21,13 @@ describe.each([
   ] as const)('accepts %s', (text, expected) => {
     expect(parse(`<plist><real>${text}</real></plist>`)).toBe(expected);
   });
+
+  it.each(['+nan', '-nan', 'nan(1)', 'inf junk', '1.5junk', ' '])('rejects %j', text => {
+    expect(() => parse(`<plist><real>${text}</real></plist>`)).toThrow(/Invalid plist real/);
+  });
+
+  it('accepts signed decimals with exponents', () => {
+    expect(parse('<plist><real> -.25E+2 </real></plist>')).toBe(-25);
+    expect(parse('<plist><real>-0.0</real></plist>')).toBe(-0);
+  });
 });

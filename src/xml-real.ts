@@ -4,5 +4,8 @@ export function parseXmlReal(text: string): number {
   if (/^[+-]?inf(?:inity)?$/i.test(value)) {
     return value.startsWith('-') ? -Infinity : Infinity;
   }
-  return parseFloat(value);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) {
+    throw new Error('Invalid plist real');
+  }
+  return Number(value);
 }
