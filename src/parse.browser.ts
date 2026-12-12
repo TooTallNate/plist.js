@@ -1,5 +1,6 @@
 import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
+import { validateXmlEncoding } from './xml-declaration.js';
 
 /**
  * Decode a base64 string into a Uint8Array.
@@ -92,6 +93,7 @@ export function parse(xml: string | Uint8Array | ArrayBuffer): PlistValue {
     }
   }
 
+  validateXmlEncoding(xml);
   const doc = new DOMParser().parseFromString(xml, "text/xml");
   const root = doc.documentElement;
   invariant(
