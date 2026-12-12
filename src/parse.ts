@@ -8,6 +8,7 @@ function normalizeLineEndings(input: string): string {
 }
 import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
+import { parseXmlInteger } from './xml-integer.js';
 
 /**
  * Decode a base64 string into a Uint8Array.
@@ -61,6 +62,7 @@ function invariant(test: boolean, message: string): asserts test {
 export type PlistValue =
   | string
   | number
+  | bigint
   | boolean
   | Date
   | Uint8Array
@@ -200,7 +202,7 @@ function parsePlistXML(node: Node): PlistValue {
     return res;
   } else if (node.nodeName === "integer") {
     invariant(!isEmptyNode(node), 'Cannot parse "" as integer.');
-    return parseInt(node.childNodes[0].nodeValue!, 10);
+    return parseXmlInteger(node.childNodes[0].nodeValue ?? '');
   } else if (node.nodeName === "real") {
     invariant(!isEmptyNode(node), 'Cannot parse "" as real.');
     let res = "";
