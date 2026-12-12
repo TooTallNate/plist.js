@@ -1,5 +1,6 @@
 import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
+import { parseXmlReal } from './xml-real.js';
 
 /**
  * Decode a base64 string into a Uint8Array.
@@ -197,11 +198,12 @@ function parsePlistXML(node: Node): PlistValue {
     invariant(!isEmptyNode(node), 'Cannot parse "" as real.');
     let res = "";
     for (let i = 0; i < node.childNodes.length; i++) {
-      if (node.childNodes[i].nodeType === TEXT_NODE) {
+      const type = node.childNodes[i].nodeType;
+      if (type === TEXT_NODE || type === CDATA_NODE) {
         res += node.childNodes[i].nodeValue;
       }
     }
-    return parseFloat(res);
+    return parseXmlReal(res);
   } else if (node.nodeName === "data") {
     let res = "";
     if (isEmptyNode(node)) {
