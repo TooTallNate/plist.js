@@ -8,6 +8,7 @@ function normalizeLineEndings(input: string): string {
 }
 import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
+import { parseXmlDate } from './xml-date.js';
 
 /**
  * Decode a base64 string into a Uint8Array.
@@ -223,7 +224,7 @@ function parsePlistXML(node: Node): PlistValue {
     return base64ToUint8Array(res);
   } else if (node.nodeName === "date") {
     invariant(!isEmptyNode(node), 'Cannot parse "" as Date.');
-    return new Date(node.childNodes[0].nodeValue!);
+    return parseXmlDate(node.textContent ?? '');
   } else if (node.nodeName === "null") {
     return null;
   } else if (node.nodeName === "true") {
