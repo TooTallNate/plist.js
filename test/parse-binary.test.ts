@@ -106,6 +106,18 @@ describe('parseBinary', () => {
 });
 
 describe('buildBinary roundtrip', () => {
+	it.each([
+		[255, 1],
+		[256, 2],
+		[65535, 2],
+		[65536, 4],
+	])('writes enough reference bytes for an array of %i unique integers', (length, refSize) => {
+		const values = Array.from({ length }, (_, index) => index);
+		const data = buildBinary(values);
+		expect(data[data.length - 32 + 7]).toBe(refSize);
+		expect(parseBinary(data)).toEqual(values);
+	});
+
 	it('should roundtrip strings', () => {
 		expect(parseBinary(buildBinary('hello'))).toBe('hello');
 	});

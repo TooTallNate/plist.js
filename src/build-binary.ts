@@ -270,7 +270,7 @@ function serializeObject(
  */
 export function buildBinary(value: PlistValue): Uint8Array {
 	const entries = flattenObjects(value);
-	const objectRefSize = entries.length <= 256 ? 1 : 2;
+	const objectRefSize = entries.length <= 256 ? 1 : entries.length <= 65536 ? 2 : 4;
 
 	// Serialize each object
 	const serialized: Uint8Array[] = [];
