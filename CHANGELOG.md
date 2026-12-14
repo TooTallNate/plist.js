@@ -1,5 +1,20 @@
 # plist
 
+## 5.2.0
+
+### Minor Changes
+
+- bd06fa3: Add a `bigint` option to `parse()` and `parseBinary()`. With `{ bigint: true }`, integers outside the safe integer range come back as an exact `bigint` instead of a rounded `number`, so 64-bit values like `2^64 - 1` survive a parse → `build()`/`buildBinary()` round trip. XML `<integer>` values outside the 64-bit range throw in this mode, like CoreFoundation. The default is unchanged (always `number`). `build()` and `buildBinary()` now accept the new `PlistValueWithBigInt` type.
+- ff93b90: `build()` writes `<date>` values without fractional seconds again, rounding down to the whole second, so the output opens in `plutil`, CoreFoundation and Python's `plistlib`. Apple's XML date format is `YYYY-MM-DDTHH:MM:SSZ`, and those tools reject a `<date>` with milliseconds. Pass `{ dateMilliseconds: true }` to keep the milliseconds when only this library will read the file. `parse()` still accepts fractional seconds, and `buildBinary()` is unchanged (always exact).
+
+### Patch Changes
+
+- 2b9ac94: Use 4-byte object refs in `buildBinary()` when a plist has more than 65536 objects (refs used to wrap around, so the output read back as the wrong values), and switch to 2-byte and 4-byte refs at 256 and 65536 objects, as CoreFoundation needs (macOS `plutil` rejected plists with exactly 256 or 65536 objects).
+- 327be0b: Reject truncated 4-byte and 8-byte reals in `parseBinary()` instead of reading past the object area.
+- 162d2b4: Reject binary plist UIDs above `UINT32_MAX` in `parseBinary()`, as CoreFoundation does. UIDs that fit in 32 bits but are stored with leading zero bytes are still accepted.
+- bd3268f: Reject malformed `<date>` values in XML plists instead of returning an `Invalid Date` (or a local-time date for strings without a `Z`). Dates must now be UTC ISO 8601 timestamps like `2024-01-01T00:00:00Z`, as CoreFoundation requires. Fractional seconds and the expanded `±YYYYYY` years that `build()` writes are still accepted.
+- eed33f2: Parse `<real>` values in XML plists the way CoreFoundation does: `+infinity`, `-infinity`, `inf` and `nan` (any case) are read as `Infinity`, `-Infinity` and `NaN` instead of `NaN`, CDATA content is included, and malformed values such as `1.5junk`, `+nan` or `nan(1)` now throw instead of being silently truncated by `parseFloat()`.
+
 ## 5.1.3
 
 ### Patch Changes
