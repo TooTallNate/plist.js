@@ -64,6 +64,13 @@ const obj = parse(new Uint8Array(buf));
 const obj2 = parseBinary(new Uint8Array(buf));
 ```
 
+Integers are `number` by default, so values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1) lose precision. Pass `{ bigint: true }` to get those as an exact `bigint`. `build()` and `buildBinary()` write a `bigint` back as an `<integer>`, so wide values round-trip:
+
+```ts
+const obj = parse(input, { bigint: true });
+buildBinary(obj); // 64-bit integers are preserved exactly
+```
+
 ### OpenStep Plists
 
 The old-style ASCII format (used by `defaults read` on macOS) is auto-detected when the input starts with `{` or `(`:
@@ -137,7 +144,7 @@ writeFileSync('Info.plist', data);
 | Plist Type | JavaScript Type |
 |---|---|
 | `<string>` | `string` |
-| `<integer>` | `number` for safe integers, `bigint` otherwise |
+| `<integer>` | `number` (`bigint` for unsafe integers with `{ bigint: true }`) |
 | `<real>` | `number` |
 | `<true/>` / `<false/>` | `boolean` |
 | `<date>` | `Date` |
@@ -159,19 +166,21 @@ The browser build uses native `DOMParser` and string-based XML building, so `@xm
 
 ## API
 
-### `parse(input)`
+### `parse(input, opts?)`
 
 Parse a plist. Format is auto-detected.
 
 - **input**: `string | Uint8Array | ArrayBuffer`
-- **returns**: `PlistValue`
+- **opts.bigint**: `boolean` (default: `false`) — return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER` as an exact `bigint` instead of a rounded `number`. Safe integers are still `number`. XML `<integer>` values outside the 64-bit range (`-2^63`..`2^64 - 1`) throw, like CoreFoundation.
+- **returns**: `PlistValue` (`PlistValueWithBigInt` with `{ bigint: true }`)
 
-### `parseBinary(data)`
+### `parseBinary(data, opts?)`
 
-Parse a binary plist (bplist00). Integers outside JavaScript’s safe integer range are returned as `bigint`.
+Parse a binary plist (bplist00).
 
 - **data**: `Uint8Array`
-- **returns**: `PlistValue`
+- **opts.bigint**: `boolean` (default: `false`) — same as for `parse()`
+- **returns**: `PlistValue` (`PlistValueWithBigInt` with `{ bigint: true }`)
 
 ### `parseOpenStep(input)`
 
@@ -206,7 +215,6 @@ Build a binary plist (bplist00).
 type PlistValue =
   | string
   | number
-  | bigint
   | boolean
   | Date
   | Uint8Array
@@ -214,6 +222,8 @@ type PlistValue =
   | { [key: string]: PlistValue }
   | null;
 ```
+
+`PlistValueWithBigInt` is the same union plus `bigint`. It is returned by `parse()` and `parseBinary()` with `{ bigint: true }` and accepted by `build()` and `buildBinary()`.
 
 ## License
 

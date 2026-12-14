@@ -1,4 +1,4 @@
-import type { PlistValue } from './parse.js';
+import type { PlistValueWithBigInt } from './parse.js';
 
 const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
@@ -47,22 +47,22 @@ function withSizeHeader(
 }
 
 type ObjEntry = {
-	value: PlistValue;
+	value: PlistValueWithBigInt;
 	childRefs?: number[];
 	keyRefs?: number[];
 	valueRefs?: number[];
 };
 
 /**
- * Flatten a PlistValue into an object table, returning the list of entries.
+ * Flatten a PlistValueWithBigInt into an object table, returning the list of entries.
  * The root object is always at index 0.
  */
-function flattenObjects(root: PlistValue): ObjEntry[] {
+function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
 	const objects: ObjEntry[] = [];
 	// Map for deduplicating primitives (strings, numbers, booleans, null)
 	const primitiveMap = new Map<string, number>();
 
-	function addPrimitive(val: PlistValue): number {
+	function addPrimitive(val: PlistValueWithBigInt): number {
 		const key = typeof val === 'string'
 			? `s:${val}`
 			: typeof val === 'number'
@@ -88,7 +88,7 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 		return idx;
 	}
 
-	function visit(val: PlistValue): number {
+	function visit(val: PlistValueWithBigInt): number {
 		if (val === null || typeof val === 'boolean' || typeof val === 'number' || typeof val === 'bigint' || typeof val === 'string') {
 			return addPrimitive(val);
 		}
@@ -114,7 +114,7 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 		}
 
 		// Check for UID
-		const obj = val as { [key: string]: PlistValue };
+		const obj = val as { [key: string]: PlistValueWithBigInt };
 		if ('UID' in obj && typeof obj.UID === 'number' && Object.keys(obj).length === 1) {
 			const idx = objects.length;
 			objects.push({ value: val });
@@ -237,7 +237,7 @@ function serializeObject(
 	}
 
 	// Check for UID
-	const obj = val as { [key: string]: PlistValue };
+	const obj = val as { [key: string]: PlistValueWithBigInt };
 	if ('UID' in obj && typeof obj.UID === 'number' && Object.keys(obj).length === 1) {
 		const uid = obj.UID as number;
 		const size = uid <= 0xff ? 1 : uid <= 0xffff ? 2 : 4;
@@ -266,9 +266,9 @@ function serializeObject(
 }
 
 /**
- * Serialize a PlistValue into binary plist format (bplist00).
+ * Serialize a PlistValueWithBigInt into binary plist format (bplist00).
  */
-export function buildBinary(value: PlistValue): Uint8Array {
+export function buildBinary(value: PlistValueWithBigInt): Uint8Array {
 	const entries = flattenObjects(value);
 	// CoreFoundation needs the object count itself to fit in a ref, so 256
 	// objects already need 2-byte refs. plistlib picks the size the same way.
