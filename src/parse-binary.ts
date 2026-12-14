@@ -170,9 +170,11 @@ export function parseBinary(data: Uint8Array): PlistValue {
 
       case 0x2: { // real
         const byteCount = 1 << size;
-        if (byteCount === 4) return view.getFloat32(offset);
-        if (byteCount === 8) return view.getFloat64(offset);
-        throw new Error(`Unsupported real size: ${byteCount}`);
+        if (byteCount !== 4 && byteCount !== 8) {
+          throw new Error(`Unsupported real size: ${byteCount}`);
+        }
+        claim(offset, byteCount);
+        return byteCount === 4 ? view.getFloat32(offset) : view.getFloat64(offset);
       }
 
       case 0x3: { // date
@@ -208,7 +210,13 @@ export function parseBinary(data: Uint8Array): PlistValue {
 
       case 0x8: { // UID
         const byteCount = size + 1;
-        return { UID: readSizedInt(view, offset, byteCount) } as unknown as PlistValue;
+        claim(offset, byteCount);
+        let uid = 0;
+        for (let i = 0; i < byteCount; i++) {
+          uid = uid * 256 + view.getUint8(offset + i);
+          if (uid > 0xffffffff) throw new RangeError('Binary plist UID exceeds 32 bits');
+        }
+        return { UID: uid };
       }
 
       case 0xa: { // array

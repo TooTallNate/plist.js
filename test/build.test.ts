@@ -104,7 +104,7 @@ describe('plist', () => {
     <integer>1</integer>
     <string>foo</string>
     <false/>
-    <date>1970-01-01T00:00:01.234Z</date>
+    <date>1970-01-01T00:00:01Z</date>
   </array>
 </plist>`);
     });
@@ -225,50 +225,64 @@ describe('node build() options', () => {
 });
 
 describe('Date sub-second precision', () => {
-  // The binary format stores a Date as an exact float64 and preserves
-  // sub-second precision. The XML builders previously stripped any
-  // fractional-second group, so build()/parse() disagreed with
-  // buildBinary()/parseBinary() on the same value and silently dropped
-  // up to 999 ms on a binary -> XML conversion.
+  // Apple's XML date format (`YYYY-MM-DDTHH:MM:SSZ`) has no fractional
+  // seconds: `plutil`, CoreFoundation and Python's `plistlib` can't read a
+  // `<date>` with a fraction, and they drop it when writing XML. So build()
+  // rounds down to the whole second by default, and `dateMilliseconds: true`
+  // keeps the milliseconds for consumers that only use this library.
+  // The binary format stores a float64 and is always exact.
   const cases = [0, 1, 250, 999];
+  const builders = [
+    ['build()', build],
+    ['browser build()', buildBrowser],
+  ] as const;
 
   for (const ms of cases) {
     const d = new Date(Date.UTC(2020, 2, 4, 5, 6, 7, ms));
+    const whole = Date.UTC(2020, 2, 4, 5, 6, 7);
 
-    it(`XML build()/parse() round-trips ${ms} ms`, () => {
-      const back = parse(build(d)) as Date;
-      expect(back.getTime()).toBe(d.getTime());
-    });
+    for (const [name, fn] of builders) {
+      it(`${name} drops ${ms} ms by default`, () => {
+        const xml = fn(d);
+        expect(xml).toContain('<date>2020-03-04T05:06:07Z</date>');
+        expect((parse(xml) as Date).getTime()).toBe(whole);
+      });
 
-    it(`browser build()/parse() round-trips ${ms} ms`, () => {
-      const back = parse(buildBrowser(d)) as Date;
-      expect(back.getTime()).toBe(d.getTime());
-    });
+      it(`${name} round-trips ${ms} ms with dateMilliseconds`, () => {
+        const back = parse(fn(d, { dateMilliseconds: true })) as Date;
+        expect(back.getTime()).toBe(d.getTime());
+      });
+    }
 
     it(`binary buildBinary()/parseBinary() round-trips ${ms} ms`, () => {
       const back = parseBinary(buildBinary(d)) as Date;
       expect(back.getTime()).toBe(d.getTime());
     });
-
-    it(`XML and binary agree on ${ms} ms`, () => {
-      const viaXml = (parse(build(d)) as Date).getTime();
-      const viaBin = (parseBinary(buildBinary(d)) as Date).getTime();
-      expect(viaXml).toBe(viaBin);
-      expect(viaXml).toBe(d.getTime());
-    });
   }
 
-  // A whole-second date must serialize byte-for-byte as it did before
-  // (a trailing `Z`, no `.000`) in both XML builders.
-  it('emits whole-second dates without a fractional part', () => {
-    const d = new Date('2010-02-08T21:41:23Z');
-    expect(build(d)).toContain('<date>2010-02-08T21:41:23Z</date>');
-    expect(buildBrowser(d)).toContain('<date>2010-02-08T21:41:23Z</date>');
-  });
+  for (const [name, fn] of builders) {
+    it(`${name} emits whole-second dates without a fractional part`, () => {
+      const d = new Date('2010-02-08T21:41:23Z');
+      expect(fn(d)).toContain('<date>2010-02-08T21:41:23Z</date>');
+      expect(fn(d, { dateMilliseconds: true })).toContain('<date>2010-02-08T21:41:23Z</date>');
+    });
 
-  it('emits sub-second dates with the fractional part intact', () => {
-    const d = new Date('2020-03-04T05:06:07.250Z');
-    expect(build(d)).toContain('<date>2020-03-04T05:06:07.250Z</date>');
-    expect(buildBrowser(d)).toContain('<date>2020-03-04T05:06:07.250Z</date>');
-  });
+    it(`${name} keeps the fraction with dateMilliseconds`, () => {
+      const d = new Date('2020-03-04T05:06:07.250Z');
+      expect(fn(d, { dateMilliseconds: true })).toContain('<date>2020-03-04T05:06:07.250Z</date>');
+    });
+
+    // Rounding is toward the past, like Apple's own conversion: a date half a
+    // second before the epoch must not become the epoch itself.
+    it(`${name} rounds pre-1970 dates down`, () => {
+      expect(fn(new Date(-500))).toContain('<date>1969-12-31T23:59:59Z</date>');
+      expect(fn(new Date(Date.UTC(1900, 0, 1, 0, 0, 0, 999)))).toContain('<date>1900-01-01T00:00:00Z</date>');
+    });
+
+    it(`${name} does not pass dateMilliseconds through as XML output`, () => {
+      expect(fn({ d: new Date(0) }, { dateMilliseconds: true, pretty: false })).toContain(
+        '<dict><key>d</key><date>1970-01-01T00:00:00Z</date></dict>',
+      );
+    });
+  }
 });

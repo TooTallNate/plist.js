@@ -1,4 +1,5 @@
 import type { PlistValue } from './parse.browser.js';
+import { formatXmlDate } from './xml-date.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -17,6 +18,12 @@ export interface BuildOptions {
   newline?: string;
   headless?: boolean;
   invalidCharReplacement?: string;
+  /**
+   * Write the milliseconds of a `Date` (e.g. `2020-01-02T03:04:05.123Z`).
+   * Off by default, because macOS and Python can't read such dates; by
+   * default they are rounded down to the whole second.
+   */
+  dateMilliseconds?: boolean;
   [key: string]: unknown;
 }
 
@@ -38,6 +45,7 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
   const indent = opts?.indent ?? '  ';
   const newline = opts?.newline ?? '\n';
   const invalidCharReplacement = opts?.invalidCharReplacement;
+  const dateMilliseconds = opts?.dateMilliseconds === true;
 
   const lines: string[] = [];
 
@@ -84,10 +92,7 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
     } else if (typeof value === 'bigint') {
       emit(depth, '<integer>' + value.toString() + '</integer>');
     } else if (value instanceof Date) {
-      emit(
-        depth,
-        '<date>' + new Date(value).toISOString().replace(/\.000Z$/, 'Z') + '</date>',
-      );
+      emit(depth, '<date>' + formatXmlDate(value, dateMilliseconds) + '</date>');
     } else if (typeof value === 'boolean') {
       emit(depth, value ? '<true/>' : '<false/>');
     } else if (typeof value === 'string') {

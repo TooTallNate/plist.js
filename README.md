@@ -190,6 +190,7 @@ Build an XML plist string.
 - **opts.newline**: `string` (default: `"\n"`) — newline string
 - **opts.headless**: `boolean` (default: `false`) — omit the XML declaration and DOCTYPE
 - **opts.invalidCharReplacement**: `string` — replace characters that are not valid in XML output. By default, invalid XML characters throw.
+- **opts.dateMilliseconds**: `boolean` (default: `false`) — keep the milliseconds of a `Date` (`2020-01-02T03:04:05.123Z`). By default dates are rounded down to the whole second (`2020-01-02T03:04:05Z`), because Apple's XML date format has no fractional seconds and `plutil`, CoreFoundation and Python's `plistlib` can't read a `<date>` that has one. `buildBinary()` always keeps full precision.
 - **returns**: `string`
 
 ### `buildBinary(obj)`
