@@ -188,6 +188,23 @@ describe('buildBinary roundtrip', () => {
 		// Should parse correctly even with deduplication
 		expect(parseBinary(binary)).toEqual(obj);
 	});
+
+	it('should size object refs to fit the object count', () => {
+		// an array of n - 1 different strings is n objects
+		const refSize = (n: number) => {
+			const plist = buildBinary(Array.from({ length: n - 1 }, (_, i) => `item ${i}`));
+			return plist[plist.length - 32 + 7];
+		};
+		expect(refSize(255)).toBe(1);
+		expect(refSize(256)).toBe(2);
+		expect(refSize(65535)).toBe(2);
+		expect(refSize(65536)).toBe(4);
+	});
+
+	it('should roundtrip more than 65536 objects', () => {
+		const arr = Array.from({ length: 70000 }, (_, i) => `item ${i}`);
+		expect(parseBinary(buildBinary(arr))).toEqual(arr);
+	});
 });
 
 describe('fixture files', () => {
@@ -314,6 +331,19 @@ describe('fixture files', () => {
 			expect(() => parseBinary(rawBplist([[0x55, 0x61]]))).toThrow(/past object area/);
 			expect(() => parseBinary(rawBplist([[0x45, 0x61]]))).toThrow(/past object area/);
 			expect(() => parseBinary(rawBplist([[0xaf, 0x13, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]]))).toThrow(/past object area/);
+		});
+
+		it('rejects binary UID values above UINT32_MAX', () => {
+			expect(() => parseBinary(rawBplist([[0x84, 1, 0, 0, 0, 0]]))).toThrow(/exceeds 32 bits/);
+		});
+
+		it('accepts a UID at UINT32_MAX with zero padding', () => {
+			expect(parseBinary(rawBplist([[0x84, 0, 0xff, 0xff, 0xff, 0xff]])))
+				.toEqual({ UID: 0xffffffff });
+		});
+
+		it.each([0x22, 0x23])('rejects a truncated binary real with marker %i', marker => {
+			expect(() => parseBinary(rawBplist([[marker, 0, 0]]))).toThrow(/past object area/);
 		});
 
 		it('should reject circular references', () => {
