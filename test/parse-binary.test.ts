@@ -176,6 +176,14 @@ describe('buildBinary roundtrip', () => {
 		expect(parseBinary(buildBinary(obj))).toEqual(obj);
 	});
 
+	it.each([2 ** 32, -1, 1.5, NaN])('buildBinary rejects UID %s instead of wrapping it', uid => {
+		expect(() => buildBinary({ UID: uid })).toThrow(/does not fit in 32 bits/);
+	});
+
+	it('should roundtrip a UID at UINT32_MAX', () => {
+		expect(parseBinary(buildBinary({ UID: 0xffffffff }))).toEqual({ UID: 0xffffffff });
+	});
+
 	it('should roundtrip UID objects', () => {
 		const obj = { UID: 123 };
 		const result = parseBinary(buildBinary(obj as unknown as PlistValue));
