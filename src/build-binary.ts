@@ -240,6 +240,9 @@ function serializeObject(
 	const obj = val as { [key: string]: PlistValueWithBigInt };
 	if ('UID' in obj && typeof obj.UID === 'number' && Object.keys(obj).length === 1) {
 		const uid = obj.UID as number;
+		if (!Number.isInteger(uid) || uid < 0 || uid > 0xffffffff) {
+			throw new RangeError(`UID ${uid} does not fit in 32 bits`);
+		}
 		const size = uid <= 0xff ? 1 : uid <= 0xffff ? 2 : 4;
 		const buf = new Uint8Array(1 + size);
 		const v = new DataView(buf.buffer);
