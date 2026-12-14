@@ -10,6 +10,7 @@ import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
 import { parseXmlDate } from './xml-date.js';
 import { parseXmlReal } from './xml-real.js';
+import { parseXmlInteger } from './xml-integer.js';
 
 /**
  * Decode a base64 string into a Uint8Array.
@@ -71,22 +72,63 @@ export type PlistValue =
   | null;
 
 /**
+ * A parsed plist value when `parse()` or `parseBinary()` is called with
+ * `{ bigint: true }`: integers outside the safe integer range are an exact
+ * `bigint` instead of a rounded `number`.
+ */
+export type PlistValueWithBigInt =
+  | string
+  | number
+  | bigint
+  | boolean
+  | Date
+  | Uint8Array
+  | PlistValueWithBigInt[]
+  | { [key: string]: PlistValueWithBigInt }
+  | null;
+
+export interface ParseOptions {
+  /**
+   * Return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`
+   * as `bigint` so they keep every digit. Safe integers are still `number`.
+   * XML integers outside the 64-bit range throw. Defaults to `false`.
+   */
+  bigint?: boolean;
+}
+
+/**
  * Parses a Plist XML string. Returns an Object.
  *
  * @param xml - the XML String to decode
  * @returns the decoded value from the Plist XML
  */
-export function parse(xml: string | Uint8Array | ArrayBuffer): PlistValue {
+export function parse(
+  xml: string | Uint8Array | ArrayBuffer,
+  opts: ParseOptions & { bigint: true },
+): PlistValueWithBigInt;
+export function parse(
+  xml: string | Uint8Array | ArrayBuffer,
+  opts?: ParseOptions & { bigint?: false },
+): PlistValue;
+export function parse(
+  xml: string | Uint8Array | ArrayBuffer,
+  opts?: ParseOptions,
+): PlistValueWithBigInt;
+export function parse(
+  xml: string | Uint8Array | ArrayBuffer,
+  opts?: ParseOptions,
+): PlistValueWithBigInt {
+  const bigint = opts?.bigint === true;
   // Handle binary plist input
   if (xml instanceof ArrayBuffer) {
-    return parseBinary(new Uint8Array(xml));
+    return parseBinary(new Uint8Array(xml), { bigint });
   }
   if (xml instanceof Uint8Array) {
-    return parseBinary(xml);
+    return parseBinary(xml, { bigint });
   }
   if (typeof xml === 'string' && xml.startsWith('bplist')) {
     const encoder = new TextEncoder();
-    return parseBinary(encoder.encode(xml));
+    return parseBinary(encoder.encode(xml), { bigint });
   }
 
   // Detect OpenStep/ASCII plist format
@@ -108,7 +150,7 @@ export function parse(xml: string | Uint8Array | ArrayBuffer): PlistValue {
     root !== null && root.nodeName === "plist",
     "malformed document. First element should be <plist>",
   );
-  let plist = parsePlistXML(root as unknown as Node);
+  let plist = parsePlistXML(root as unknown as Node, bigint);
 
   // the root <plist> node gets interpreted as an Array,
   // so pull out the inner data first
@@ -120,22 +162,22 @@ export function parse(xml: string | Uint8Array | ArrayBuffer): PlistValue {
 /**
  * Convert an XML based plist document into a JSON representation.
  */
-function parsePlistXML(node: Node): PlistValue {
+function parsePlistXML(node: Node, bigint: boolean): PlistValueWithBigInt {
   if (!node) return null;
 
   if (node.nodeName === "plist") {
-    const new_arr: PlistValue[] = [];
+    const new_arr: PlistValueWithBigInt[] = [];
     if (isEmptyNode(node)) {
       return new_arr;
     }
     for (let i = 0; i < node.childNodes.length; i++) {
       if (!shouldIgnoreNode(node.childNodes[i])) {
-        new_arr.push(parsePlistXML(node.childNodes[i]));
+        new_arr.push(parsePlistXML(node.childNodes[i], bigint));
       }
     }
     return new_arr;
   } else if (node.nodeName === "dict") {
-    const new_obj: { [key: string]: PlistValue } = {};
+    const new_obj: { [key: string]: PlistValueWithBigInt } = {};
     let key: string | null = null;
     let counter = 0;
     if (isEmptyNode(node)) {
@@ -148,13 +190,13 @@ function parsePlistXML(node: Node): PlistValue {
           node.childNodes[i].nodeName === "key",
           "Missing key while parsing <dict/>.",
         );
-        key = parsePlistXML(node.childNodes[i]) as string;
+        key = parsePlistXML(node.childNodes[i], bigint) as string;
       } else {
         invariant(
           node.childNodes[i].nodeName !== "key",
           "Unexpected <key> while parsing <dict/>. Keys and values must alternate.",
         );
-        new_obj[key!] = parsePlistXML(node.childNodes[i]);
+        new_obj[key!] = parsePlistXML(node.childNodes[i], bigint);
       }
       counter += 1;
     }
@@ -164,13 +206,13 @@ function parsePlistXML(node: Node): PlistValue {
 
     return new_obj;
   } else if (node.nodeName === "array") {
-    const new_arr: PlistValue[] = [];
+    const new_arr: PlistValueWithBigInt[] = [];
     if (isEmptyNode(node)) {
       return new_arr;
     }
     for (let i = 0; i < node.childNodes.length; i++) {
       if (!shouldIgnoreNode(node.childNodes[i])) {
-        const res = parsePlistXML(node.childNodes[i]);
+        const res = parsePlistXML(node.childNodes[i], bigint);
         if (null != res) new_arr.push(res);
       }
     }
@@ -202,7 +244,7 @@ function parsePlistXML(node: Node): PlistValue {
     return res;
   } else if (node.nodeName === "integer") {
     invariant(!isEmptyNode(node), 'Cannot parse "" as integer.');
-    return parseInt(node.childNodes[0].nodeValue!, 10);
+    return parseXmlInteger(node.childNodes[0].nodeValue ?? '', bigint);
   } else if (node.nodeName === "real") {
     invariant(!isEmptyNode(node), 'Cannot parse "" as real.');
     let res = "";
