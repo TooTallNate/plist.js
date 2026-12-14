@@ -270,7 +270,10 @@ function serializeObject(
  */
 export function buildBinary(value: PlistValue): Uint8Array {
 	const entries = flattenObjects(value);
-	const objectRefSize = entries.length <= 256 ? 1 : 2;
+	// CoreFoundation needs the object count itself to fit in a ref, so 256
+	// objects already need 2-byte refs. plistlib picks the size the same way.
+	const objectRefSize =
+		entries.length < 256 ? 1 : entries.length < 65536 ? 2 : 4;
 
 	// Serialize each object
 	const serialized: Uint8Array[] = [];
