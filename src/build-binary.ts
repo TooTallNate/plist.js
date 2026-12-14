@@ -99,9 +99,13 @@ function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
 			return idx;
 		}
 
-		if (val instanceof Uint8Array || val instanceof ArrayBuffer) {
+		// every ArrayBuffer view is <data>, as in build()
+		if (val instanceof ArrayBuffer || ArrayBuffer.isView(val)) {
 			const idx = objects.length;
-			objects.push({ value: val instanceof ArrayBuffer ? new Uint8Array(val) : val });
+			const bytes = ArrayBuffer.isView(val)
+				? new Uint8Array(val.buffer as ArrayBuffer, val.byteOffset, val.byteLength)
+				: new Uint8Array(val);
+			objects.push({ value: bytes });
 			return idx;
 		}
 

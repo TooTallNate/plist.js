@@ -164,6 +164,27 @@ describe('buildBinary roundtrip', () => {
 		expect([...result]).toEqual([1, 2, 3, 4, 5]);
 	});
 
+	it.each([
+		['Uint8ClampedArray', new Uint8ClampedArray([1, 2, 255])],
+		['Int8Array', new Int8Array([-1, 2])],
+		['Uint16Array', new Uint16Array([0x4142, 0x4344])],
+		['Int16Array', new Int16Array([-1, 256])],
+		['Uint32Array', new Uint32Array([0x01020304])],
+		['DataView', new DataView(Uint8Array.from([9, 8, 7, 6]).buffer)],
+	])(
+		'should write %s as binary data like build(), not as a dict',
+		(_name, view) => {
+			const expected = [
+				...new Uint8Array(view.buffer, view.byteOffset, view.byteLength),
+			];
+			const result = parseBinary(
+				buildBinary(view as unknown as PlistValue),
+			) as Uint8Array;
+			expect(result).toBeInstanceOf(Uint8Array);
+			expect([...result]).toEqual(expected);
+		},
+	);
+
 	it('should roundtrip complex objects', () => {
 		const obj = {
 			name: 'Test',
