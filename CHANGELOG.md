@@ -1,5 +1,12 @@
 # plist
 
+## 5.2.1
+
+### Patch Changes
+
+- 115c39b: Write every `ArrayBuffer` view (`Uint16Array`, `DataView`, …) as binary `<data>` in `buildBinary()`, matching `build()`. Non-`Uint8Array` views used to be serialized as dicts of numeric indices.
+- 20b16ee: Throw a `RangeError` in `buildBinary()` for a `{ UID }` that is not an integer from 0 to `UINT32_MAX`. It used to wrap silently (`{ UID: 4294967296 }` was written as UID 0), the write-side counterpart of the `parseBinary()` UID check.
+
 ## 5.2.0
 
 ### Minor Changes
