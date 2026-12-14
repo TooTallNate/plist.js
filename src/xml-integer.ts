@@ -11,10 +11,10 @@ const MAX_DIGITS = 20;
 /**
  * Parse the text of an XML `<integer>`.
  *
- * Without `bigint`, this is `parseInt(text, 10)`, as before. With `bigint`, it
- * reads the same leading decimal number but returns integers outside the
- * safe integer range as an exact `bigint`, and throws for values outside the
- * 64-bit range, like CoreFoundation does.
+ * With `bigint` (the default), this reads the leading decimal number like
+ * `parseInt()`, but returns integers outside the safe integer range as an
+ * exact `bigint` and throws for values outside the 64-bit range, like
+ * CoreFoundation does. Without `bigint`, it is `parseInt(text, 10)`, as in v5.
  */
 export function parseXmlInteger(text: string, bigint: boolean): number | bigint {
   if (!bigint) return parseInt(text, 10);
