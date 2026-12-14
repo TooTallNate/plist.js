@@ -119,16 +119,26 @@ function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
 
 		// Check for UID
 		const obj = val as { [key: string]: PlistValueWithBigInt };
-		if ('UID' in obj && typeof obj.UID === 'number' && Object.keys(obj).length === 1) {
+		const keys = Object.keys(obj);
+		if ('UID' in obj && typeof obj.UID === 'number' && keys.length === 1) {
 			const idx = objects.length;
 			objects.push({ value: val });
 			return idx;
 		}
 
+		if (keys.length === 1 && keys[0] === 'CF$UID') {
+			const value = obj['CF$UID'];
+			const uid = typeof value === 'bigint' ? Number(value) : value;
+			if (typeof uid === 'number' && Number.isInteger(uid) && uid >= 0 && uid <= 0xffffffff) {
+				const idx = objects.length;
+				objects.push({ value: { UID: uid } });
+				return idx;
+			}
+		}
+
 		// Dict
 		const idx = objects.length;
 		objects.push({ value: val }); // placeholder
-		const keys = Object.keys(obj);
 		const keyRefs = keys.map((k) => visit(k));
 		const valRefs = keys.map((k) => visit(obj[k]));
 		objects[idx].keyRefs = keyRefs;
