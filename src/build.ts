@@ -1,5 +1,6 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
+import { formatXmlDate } from './xml-date.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -18,6 +19,12 @@ export interface BuildOptions {
   newline?: string;
   headless?: boolean;
   invalidCharReplacement?: string;
+  /**
+   * Write the milliseconds of a `Date` (e.g. `2020-01-02T03:04:05.123Z`).
+   * Off by default, because macOS and Python can't read such dates; by
+   * default they are rounded down to the whole second.
+   */
+  dateMilliseconds?: boolean;
   [key: string]: unknown;
 }
 
@@ -53,11 +60,12 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
   }
   doc.att('version', '1.0');
 
-  walk_obj(obj, doc);
+  walk_obj(obj, doc, opts?.dateMilliseconds === true);
 
   // Pass through any additional options to xmlbuilder, and default `pretty` to `true`
+  const { dateMilliseconds: _dateMilliseconds, ...toStringOpts } = opts ?? {};
   const xmlToStringOptions: xmlbuilder.XMLToStringOptions = {
-    ...opts,
+    ...toStringOpts,
     pretty: opts?.pretty !== false,
   };
 
@@ -68,13 +76,17 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
  * depth first, recursive traversal of a javascript object. when complete,
  * next_child contains a reference to the build XML object.
  */
-function walk_obj(next: unknown, next_child: xmlbuilder.XMLElement): void {
+function walk_obj(
+  next: unknown,
+  next_child: xmlbuilder.XMLElement,
+  dateMilliseconds: boolean,
+): void {
   if (typeof next === 'undefined') {
     return;
   } else if (Array.isArray(next)) {
     next_child = next_child.ele('array');
     for (let i = 0; i < next.length; i++) {
-      walk_obj(next[i], next_child);
+      walk_obj(next[i], next_child, dateMilliseconds);
     }
   } else if (next instanceof ArrayBuffer) {
     next_child.ele('data').raw(uint8ArrayToBase64(new Uint8Array(next)));
@@ -92,7 +104,7 @@ function walk_obj(next: unknown, next_child: xmlbuilder.XMLElement): void {
         const val = (next as Record<string, unknown>)[prop];
         if (val === undefined || val === null) continue;
         next_child.ele('key').txt(prop);
-        walk_obj(val, next_child);
+        walk_obj(val, next_child, dateMilliseconds);
       }
     }
   } else if (typeof next === 'number') {
@@ -102,9 +114,7 @@ function walk_obj(next: unknown, next_child: xmlbuilder.XMLElement): void {
   } else if (typeof next === 'bigint') {
     next_child.ele('integer').txt(next.toString());
   } else if (next instanceof Date) {
-    next_child
-      .ele('date')
-      .txt(new Date(next).toISOString().replace(/\.000Z$/, 'Z'));
+    next_child.ele('date').txt(formatXmlDate(next, dateMilliseconds));
   } else if (typeof next === 'boolean') {
     next_child.ele(next ? 'true' : 'false');
   } else if (typeof next === 'string') {
