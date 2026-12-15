@@ -1,5 +1,5 @@
 import type { PlistValue } from './parse.js';
-import { isArrayBuffer, isDate } from './is.js';
+import { getTime, isArray, isArrayBuffer, isArrayBufferView, isDate, objectKeys, toBytes } from './intrinsics.js';
 
 const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
@@ -54,6 +54,10 @@ type ObjEntry = {
 	valueRefs?: number[];
 	/** Set when `value` is a one-key `{ "CF$UID": n }` dict, written as a binary UID */
 	uid?: number;
+	/** Set when `value` is a `Date`: its time value */
+	time?: number;
+	/** Set when `value` is binary data: a local copy-free view of its bytes */
+	data?: Uint8Array;
 };
 
 /**
@@ -96,35 +100,36 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 			return addPrimitive(val);
 		}
 
-		if (isDate(val)) {
-			const idx = objects.length;
-			objects.push({ value: val });
-			return idx;
-		}
-
-		// every ArrayBuffer view is <data>, as in build()
-		if (isArrayBuffer(val) || ArrayBuffer.isView(val)) {
-			const idx = objects.length;
-			const bytes = ArrayBuffer.isView(val)
-				? new Uint8Array(val.buffer as ArrayBuffer, val.byteOffset, val.byteLength)
-				: new Uint8Array(val);
-			objects.push({ value: bytes });
-			return idx;
-		}
-
-		if (Array.isArray(val)) {
+		if (isArray(val)) {
 			const idx = objects.length;
 			objects.push({ value: val }); // placeholder
-			const childRefs = val.map((item) => visit(item));
+			const childRefs: number[] = [];
+			for (let i = 0, n = val.length; i < n; i++) childRefs.push(visit(val[i]));
 			objects[idx].childRefs = childRefs;
 			return idx;
 		}
 
+		if (isDate(val)) {
+			const idx = objects.length;
+			objects.push({ value: val, time: getTime(val) });
+			return idx;
+		}
+
+		// every ArrayBuffer view is <data>, as in build()
+		if (isArrayBufferView(val) || isArrayBuffer(val)) {
+			const idx = objects.length;
+			objects.push({ value: val, data: toBytes(val) });
+			return idx;
+		}
+
+		// Dict: read each own enumerable value exactly once
 		const obj = val as { [key: string]: PlistValue };
-		const keys = Object.keys(obj);
+		const keys = objectKeys(obj);
+		const values: PlistValue[] = [];
+		for (let i = 0; i < keys.length; i++) values.push(obj[keys[i]]);
 
 		if (keys.length === 1 && keys[0] === 'CF$UID') {
-			const value = obj['CF$UID'];
+			const value = values[0];
 			const uid = typeof value === 'bigint' ? Number(value) : value;
 			if (typeof uid === 'number' && Number.isInteger(uid) && uid >= 0 && uid <= 0xffffffff) {
 				const idx = objects.length;
@@ -133,11 +138,12 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 			}
 		}
 
-		// Dict
 		const idx = objects.length;
 		objects.push({ value: val }); // placeholder
-		const keyRefs = keys.map((k) => visit(k));
-		const valRefs = keys.map((k) => visit(obj[k]));
+		const keyRefs: number[] = [];
+		const valRefs: number[] = [];
+		for (let i = 0; i < keys.length; i++) keyRefs.push(visit(keys[i]));
+		for (let i = 0; i < values.length; i++) valRefs.push(visit(values[i]));
 		objects[idx].keyRefs = keyRefs;
 		objects[idx].valueRefs = valRefs;
 		return idx;
@@ -225,21 +231,23 @@ function serializeObject(
 		return withSizeHeader(0x6, val.length, payload);
 	}
 
-	if (isDate(val)) {
+	// Containers, dates and data were inspected once in flattenObjects(), so
+	// only the recorded entry fields are used here, never the user value
+
+	if (entry.time !== undefined) {
 		const buf = new Uint8Array(9);
 		const v = new DataView(buf.buffer);
 		buf[0] = 0x33;
-		v.setFloat64(1, (val.getTime() - EPOCH_2001) / 1000);
+		v.setFloat64(1, (entry.time - EPOCH_2001) / 1000);
 		return buf;
 	}
 
-	// data was copied into a local Uint8Array in flattenObjects()
-	if (val instanceof Uint8Array) {
-		return withSizeHeader(0x4, val.length, val);
+	if (entry.data !== undefined) {
+		return withSizeHeader(0x4, entry.data.length, entry.data);
 	}
 
-	if (Array.isArray(val)) {
-		const refs = entry.childRefs!;
+	if (entry.childRefs !== undefined) {
+		const refs = entry.childRefs;
 		const payload = new Uint8Array(refs.length * refSize);
 		const pv = new DataView(payload.buffer);
 		for (let i = 0; i < refs.length; i++) {

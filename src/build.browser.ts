@@ -1,6 +1,6 @@
 import type { PlistValue } from './parse.browser.js';
 import { formatXmlDate } from './xml-date.js';
-import { isArrayBuffer, isDate, isUint8Array } from './is.js';
+import { isArray, isArrayBuffer, isArrayBufferView, isDate, objectKeys, toBytes } from './intrinsics.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -61,39 +61,34 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
   function walk(value: unknown, depth: number): void {
     if (typeof value === 'undefined') {
       return;
-    } else if (Array.isArray(value)) {
+    } else if (isArray(value)) {
       emit(depth, '<array>');
-      for (let i = 0; i < value.length; i++) {
+      for (let i = 0, n = value.length; i < n; i++) {
         walk(value[i], depth + 1);
       }
       emit(depth, '</array>');
-    } else if (isArrayBuffer(value)) {
-      emit(depth, '<data>' + uint8ArrayToBase64(new Uint8Array(value)) + '</data>');
-    } else if (ArrayBuffer.isView(value)) {
-      const bytes =
-        isUint8Array(value)
-          ? value
-          : new Uint8Array(value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
-      emit(depth, '<data>' + uint8ArrayToBase64(bytes) + '</data>');
-    } else if (typeof value === 'object' && value !== null && !isDate(value)) {
+    } else if (isDate(value)) {
+      emit(depth, '<date>' + formatXmlDate(value, dateMilliseconds) + '</date>');
+    } else if (isArrayBufferView(value) || isArrayBuffer(value)) {
+      // ArrayBuffer, Uint8Array, Buffer, any other typed array or DataView
+      emit(depth, '<data>' + uint8ArrayToBase64(toBytes(value)) + '</data>');
+    } else if (typeof value === 'object' && value !== null) {
+      // Own enumerable string keys, each value read exactly once
       emit(depth, '<dict>');
-      for (const prop in value as Record<string, unknown>) {
-        if (Object.hasOwn(value as Record<string, unknown>, prop)) {
-          const val = (value as Record<string, unknown>)[prop];
-          if (val === undefined || val === null) continue;
-          emit(depth + 1, '<key>' + escapeXml(prop, invalidCharReplacement) + '</key>');
-          walk(val, depth + 1);
-        }
+      const keys = objectKeys(value);
+      for (let i = 0; i < keys.length; i++) {
+        const val = (value as Record<string, unknown>)[keys[i]];
+        if (val === undefined || val === null) continue;
+        emit(depth + 1, '<key>' + escapeXml(keys[i], invalidCharReplacement) + '</key>');
+        walk(val, depth + 1);
       }
       emit(depth, '</dict>');
     } else if (typeof value === 'number') {
       const tag =
         Number.isInteger(value) && Math.abs(value) < 1e21 ? 'integer' : 'real';
-      emit(depth, '<' + tag + '>' + value.toString() + '</' + tag + '>');
+      emit(depth, '<' + tag + '>' + String(value) + '</' + tag + '>');
     } else if (typeof value === 'bigint') {
-      emit(depth, '<integer>' + value.toString() + '</integer>');
-    } else if (isDate(value)) {
-      emit(depth, '<date>' + formatXmlDate(value, dateMilliseconds) + '</date>');
+      emit(depth, '<integer>' + String(value) + '</integer>');
     } else if (typeof value === 'boolean') {
       emit(depth, value ? '<true/>' : '<false/>');
     } else if (typeof value === 'string') {

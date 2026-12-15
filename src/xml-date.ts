@@ -1,3 +1,5 @@
+import { getTime } from './intrinsics.js';
+
 export function parseXmlDate(text: string): Date {
   const value = text.trim();
   const timestamp = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -21,7 +23,7 @@ export function parseXmlDate(text: string): Date {
  * and other lenient parsers can read those).
  */
 export function formatXmlDate(date: Date, keepMilliseconds = false): string {
-  let time = date.getTime();
+  let time = getTime(date);
   if (!keepMilliseconds) time = Math.floor(time / 1000) * 1000;
   return new Date(time).toISOString().replace(/\.000Z$/, 'Z');
 }

@@ -1,7 +1,7 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
 import { formatXmlDate } from './xml-date.js';
-import { isArrayBuffer, isDate, isUint8Array } from './is.js';
+import { isArray, isArrayBuffer, isArrayBufferView, isDate, objectKeys, toBytes } from './intrinsics.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -84,38 +84,32 @@ function walk_obj(
 ): void {
   if (typeof next === 'undefined') {
     return;
-  } else if (Array.isArray(next)) {
+  } else if (isArray(next)) {
     next_child = next_child.ele('array');
-    for (let i = 0; i < next.length; i++) {
+    for (let i = 0, n = next.length; i < n; i++) {
       walk_obj(next[i], next_child, dateMilliseconds);
     }
-  } else if (isArrayBuffer(next)) {
-    next_child.ele('data').raw(uint8ArrayToBase64(new Uint8Array(next)));
-  } else if (ArrayBuffer.isView(next)) {
-    // Handles Uint8Array, Buffer, and all typed arrays
-    const bytes =
-      isUint8Array(next)
-        ? next
-        : new Uint8Array(next.buffer as ArrayBuffer, next.byteOffset, next.byteLength);
-    next_child.ele('data').raw(uint8ArrayToBase64(bytes));
-  } else if (typeof next === 'object' && next !== null && !isDate(next)) {
+  } else if (isDate(next)) {
+    next_child.ele('date').txt(formatXmlDate(next, dateMilliseconds));
+  } else if (isArrayBufferView(next) || isArrayBuffer(next)) {
+    // ArrayBuffer, Uint8Array, Buffer, any other typed array or DataView
+    next_child.ele('data').raw(uint8ArrayToBase64(toBytes(next)));
+  } else if (typeof next === 'object' && next !== null) {
+    // Own enumerable string keys, each value read exactly once
     next_child = next_child.ele('dict');
-    for (const prop in next as Record<string, unknown>) {
-      if (Object.hasOwn(next as Record<string, unknown>, prop)) {
-        const val = (next as Record<string, unknown>)[prop];
-        if (val === undefined || val === null) continue;
-        next_child.ele('key').txt(prop);
-        walk_obj(val, next_child, dateMilliseconds);
-      }
+    const keys = objectKeys(next);
+    for (let i = 0; i < keys.length; i++) {
+      const val = (next as Record<string, unknown>)[keys[i]];
+      if (val === undefined || val === null) continue;
+      next_child.ele('key').txt(keys[i]);
+      walk_obj(val, next_child, dateMilliseconds);
     }
   } else if (typeof next === 'number') {
     const tag_type =
       Number.isInteger(next) && Math.abs(next) < 1e21 ? 'integer' : 'real';
-    next_child.ele(tag_type).txt(next.toString());
+    next_child.ele(tag_type).txt(String(next));
   } else if (typeof next === 'bigint') {
-    next_child.ele('integer').txt(next.toString());
-  } else if (isDate(next)) {
-    next_child.ele('date').txt(formatXmlDate(next, dateMilliseconds));
+    next_child.ele('integer').txt(String(next));
   } else if (typeof next === 'boolean') {
     next_child.ele(next ? 'true' : 'false');
   } else if (typeof next === 'string') {

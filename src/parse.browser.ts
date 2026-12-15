@@ -1,6 +1,6 @@
 import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
-import { isArrayBuffer, isUint8Array } from './is.js';
+import { defineValue, isArrayBuffer, isUint8Array } from './intrinsics.js';
 import { parseXmlDate } from './xml-date.js';
 import { parseXmlReal } from './xml-real.js';
 import { parseXmlInteger } from './xml-integer.js';
@@ -197,12 +197,12 @@ function parsePlistXML(node: Node, bigint: boolean): PlistValue {
           node.childNodes[i].nodeName !== "key",
           "Unexpected <key> while parsing <dict/>. Keys and values must alternate.",
         );
-        new_obj[key!] = parsePlistXML(node.childNodes[i], bigint);
+        defineValue(new_obj, key!, parsePlistXML(node.childNodes[i], bigint));
       }
       counter += 1;
     }
     if (counter % 2 === 1) {
-      new_obj[key!] = "";
+      defineValue(new_obj, key!, "");
     }
 
     return new_obj;

@@ -1,5 +1,6 @@
 import type { ParseOptions, PlistValue, PlistValueWithoutBigInt } from './parse.js';
 import { assertSafeKey } from './safe-key.js';
+import { defineValue, toBytes } from './intrinsics.js';
 
 // With `bigint` (the default), integers that don't fit a safe `number` stay exact
 function asSafeNumber(value: bigint, bigint: boolean): number | bigint {
@@ -39,11 +40,15 @@ export function parseBinary(
 export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue;
 export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue {
   const bigint = opts?.bigint !== false;
+  // Read the input only through its internal slots (no own `buffer` or
+  // `byteLength` properties, `subarray()`/`Symbol.species` or iterators)
+  data = toBytes(data);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const len = data.byteLength;
 
   // Validate header
-  const header = String.fromCharCode(...data.subarray(0, 8));
+  let header = '';
+  for (let i = 0; i < 8 && i < len; i++) header += String.fromCharCode(data[i]);
   if (header !== 'bplist00') {
     throw new Error('Invalid binary plist: bad magic');
   }
@@ -249,7 +254,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue {
           const valRef = readRef(offset + (size + i) * objectRefSize);
           const key = parseObject(keyRef);
           assertSafeKey(key);
-          dict[key] = parseObject(valRef);
+          defineValue(dict, key, parseObject(valRef));
         }
         return dict;
       }
