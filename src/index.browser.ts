@@ -1,5 +1,6 @@
 export { parse } from './parse.browser.js';
 export { parseOpenStep } from './parse-openstep.js';
+export type { ParseOpenStepOptions } from './parse-openstep.js';
 export type {
   ParseOptions,
   PlistValue,
@@ -11,5 +12,5 @@ export { build } from './build.browser.js';
 export type { BuildOptions } from './build.browser.js';
 export { buildBinary } from './build-binary.js';
 export type { BuildBinaryOptions } from './build-binary.js';
-export { defaultBuildOperations } from './operations.js';
-export type { BuildOperations } from './operations.js';
+export { defaultBuildOperations, defaultParseOperations } from './operations.js';
+export type { BuildOperations, ParseOperations } from './operations.js';

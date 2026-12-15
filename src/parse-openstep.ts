@@ -1,13 +1,25 @@
-import type { PlistValueWithoutBigInt } from './parse.js';
-import { assertSafeKey, defineValue } from './safe-key.js';
+import type { PlistValueWithoutBigInt } from './parse-xml.js';
+import { type ParseOperations, defaultParseOperations, mergeOperations } from './operations.js';
+import { assertSafeKey } from './safe-key.js';
 
+export interface ParseOpenStepOptions {
+  /**
+   * Override how the returned values are created. See `ParseOperations`.
+   * With `operations`, the return type is `unknown`.
+   */
+  operations?: Partial<ParseOperations>;
+}
+
+/** Values are created through `ops`, and never inspected */
 class OpenStepParser {
   input: string;
   pos: number;
+  ops: Readonly<ParseOperations>;
 
-  constructor(input: string) {
+  constructor(input: string, ops: Readonly<ParseOperations>) {
     this.input = input;
     this.pos = 0;
+    this.ops = ops;
   }
 
   skipWhitespaceAndComments(): void {
@@ -42,7 +54,7 @@ class OpenStepParser {
     }
   }
 
-  parseValue(): PlistValueWithoutBigInt {
+  parseValue(): unknown {
     this.skipWhitespaceAndComments();
     if (this.pos >= this.input.length) {
       throw new Error('Unexpected end of input');
@@ -50,14 +62,34 @@ class OpenStepParser {
     const ch = this.input[this.pos];
     if (ch === '{') return this.parseDict();
     if (ch === '(') return this.parseArray();
-    if (ch === '<') return this.parseData();
-    if (ch === '"') return this.parseQuotedString();
-    return this.parseUnquotedString();
+    if (ch === '<') return this.ops.createData(this.parseData());
+    return this.ops.fromPrimitive(this.parseString());
   }
 
-  parseDict(): { [key: string]: PlistValueWithoutBigInt } {
+  parseString(): string {
+    return this.input[this.pos] === '"' ? this.parseQuotedString() : this.parseUnquotedString();
+  }
+
+  /**
+   * A dict key must be a string. Anything else (e.g. an array) is rejected,
+   * so the `__proto__` check can't be bypassed by a value that merely
+   * coerces to that string.
+   */
+  parseKey(): string {
+    this.skipWhitespaceAndComments();
+    if (this.pos >= this.input.length) {
+      throw new Error('Unexpected end of input');
+    }
+    const ch = this.input[this.pos];
+    // dicts, arrays and data are all objects
+    const key = ch === '{' || ch === '(' || ch === '<' ? {} : this.parseString();
+    assertSafeKey(key);
+    return key;
+  }
+
+  parseDict(): unknown {
     this.pos++; // skip {
-    const obj: { [key: string]: PlistValueWithoutBigInt } = {};
+    const obj = this.ops.createDict();
     while (true) {
       this.skipWhitespaceAndComments();
       if (this.pos >= this.input.length)
@@ -66,8 +98,7 @@ class OpenStepParser {
         this.pos++;
         return obj;
       }
-      const key = this.parseValue();
-      assertSafeKey(key);
+      const key = this.parseKey();
       this.skipWhitespaceAndComments();
       if (this.pos >= this.input.length || this.input[this.pos] !== '=')
         throw new Error(
@@ -75,7 +106,7 @@ class OpenStepParser {
         );
       this.pos++; // skip =
       const value = this.parseValue();
-      defineValue(obj, key, value);
+      this.ops.set(obj, key, value);
       this.skipWhitespaceAndComments();
       if (this.pos < this.input.length && this.input[this.pos] === ';') {
         this.pos++;
@@ -83,16 +114,17 @@ class OpenStepParser {
     }
   }
 
-  parseArray(): PlistValueWithoutBigInt[] {
+  parseArray(): unknown {
     this.pos++; // skip (
-    const arr: PlistValueWithoutBigInt[] = [];
+    const arr = this.ops.createArray();
+    let length = 0;
     this.skipWhitespaceAndComments();
     if (this.pos < this.input.length && this.input[this.pos] === ')') {
       this.pos++;
       return arr;
     }
     while (true) {
-      arr.push(this.parseValue());
+      this.ops.set(arr, length++, this.parseValue());
       this.skipWhitespaceAndComments();
       if (this.pos >= this.input.length)
         throw new Error('Unterminated array');
@@ -192,8 +224,12 @@ class OpenStepParser {
  * Parses an OpenStep/ASCII plist string into a plist value. OpenStep plists
  * have no integer type, so the result never contains a `bigint`.
  */
-export function parseOpenStep(input: string): PlistValueWithoutBigInt {
-  const parser = new OpenStepParser(input);
-  const value = parser.parseValue();
-  return value;
+export function parseOpenStep(
+  input: string,
+  opts: ParseOpenStepOptions & { operations: Partial<ParseOperations> },
+): unknown;
+export function parseOpenStep(input: string, opts?: ParseOpenStepOptions): PlistValueWithoutBigInt;
+export function parseOpenStep(input: string, opts?: ParseOpenStepOptions): unknown {
+  const parser = new OpenStepParser(input, mergeOperations(defaultParseOperations, opts?.operations));
+  return parser.parseValue();
 }

@@ -1,4 +1,4 @@
-import type { BuildOperations } from '../src/index.js';
+import type { BuildOperations, ParseOperations } from '../src/index.js';
 
 /**
  * A handle model for testing pluggable operations: values live in a "heap"
@@ -53,5 +53,34 @@ export class Heap {
       keysOf: (h) => Object.keys(d(h) as object),
       get: (h, key) => this.handle((d(h) as Record<string | number, unknown>)[key]),
     };
+  }
+
+  /**
+   * `ParseOperations` that create every value in the heap and return a
+   * handle. Containers are plain JS values in the heap, holding handles.
+   */
+  parseOperations(): ParseOperations {
+    return {
+      fromPrimitive: (value) => this.handle(value),
+      createDate: (time) => this.handle(new Date(time)),
+      createData: (bytes) => this.handle(bytes.slice()),
+      createArray: () => this.handle([]),
+      createDict: () => this.handle(Object.create(null)),
+      set: (target, key, value) => {
+        (this.deref(target) as Record<string | number, unknown>)[key] = value;
+      },
+    };
+  }
+
+  /** Deeply dereference a value created by `parseOperations()` into plain JS */
+  materialize(handle: unknown): unknown {
+    const v = this.deref(handle);
+    if (Array.isArray(v)) return v.map((h) => this.materialize(h));
+    if (v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === null) {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v)) out[k] = this.materialize((v as Record<string, unknown>)[k]);
+      return out;
+    }
+    return v;
   }
 }
