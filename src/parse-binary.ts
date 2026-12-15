@@ -1,5 +1,5 @@
 import type { ParseOptions, PlistValue, PlistValueWithoutBigInt } from './parse.js';
-import { assertSafeKey } from './safe-key.js';
+import { assertSafeKey, defineValue } from './safe-key.js';
 
 // With `bigint` (the default), integers that don't fit a safe `number` stay exact
 function asSafeNumber(value: bigint, bigint: boolean): number | bigint {
@@ -249,7 +249,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue {
           const valRef = readRef(offset + (size + i) * objectRefSize);
           const key = parseObject(keyRef);
           assertSafeKey(key);
-          dict[key] = parseObject(valRef);
+          defineValue(dict, key, parseObject(valRef));
         }
         return dict;
       }

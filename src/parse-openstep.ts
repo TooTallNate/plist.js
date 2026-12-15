@@ -1,5 +1,5 @@
 import type { PlistValueWithoutBigInt } from './parse.js';
-import { assertSafeKey } from './safe-key.js';
+import { assertSafeKey, defineValue } from './safe-key.js';
 
 class OpenStepParser {
   input: string;
@@ -75,7 +75,7 @@ class OpenStepParser {
         );
       this.pos++; // skip =
       const value = this.parseValue();
-      obj[key] = value;
+      defineValue(obj, key, value);
       this.skipWhitespaceAndComments();
       if (this.pos < this.input.length && this.input[this.pos] === ';') {
         this.pos++;
