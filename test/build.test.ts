@@ -1,6 +1,8 @@
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { build, parse, buildBinary, parseBinary } from '../src/index.js';
 import { build as buildBrowser } from '../src/index.browser.js';
+import type { PlistValue } from '../src/index.js';
 
 const buildImplementations = [
   ['node', build],
@@ -282,6 +284,60 @@ describe('Date sub-second precision', () => {
     it(`${name} does not pass dateMilliseconds through as XML output`, () => {
       expect(fn({ d: new Date(0) }, { dateMilliseconds: true, pretty: false })).toContain(
         '<dict><key>d</key><date>1970-01-01T00:00:00Z</date></dict>',
+      );
+    });
+  }
+});
+
+describe('UID', () => {
+  // parseBinary() returns a binary UID as { UID: n }. CoreFoundation writes a
+  // UID to XML as a one-key CF$UID dict, and reads that dict back as a UID.
+  const builders = [
+    ['build()', build],
+    ['browser build()', buildBrowser],
+  ] as const;
+
+  for (const [name, fn] of builders) {
+    it(`${name} writes { UID } as a CF$UID dict`, () => {
+      expect(fn({ UID: 5 }, { pretty: false, headless: true })).toBe(
+        '<plist version="1.0"><dict><key>CF$UID</key><integer>5</integer></dict></plist>',
+      );
+      expect(fn({ root: { UID: 0xffffffff } }, { pretty: false, headless: true })).toBe(
+        '<plist version="1.0"><dict><key>root</key><dict><key>CF$UID</key><integer>4294967295</integer></dict></dict></plist>',
+      );
+    });
+
+    it(`${name} leaves other UID-like dicts alone`, () => {
+      for (const v of [-1, 1.5, 2 ** 32, '5']) {
+        expect(fn({ UID: v } as unknown as PlistValue, { pretty: false })).toContain('<key>UID</key>');
+      }
+      expect(fn({ UID: 1, other: 2 }, { pretty: false })).toContain('<key>UID</key><integer>1</integer><key>other</key>');
+    });
+
+    it(`${name} round-trips binary UIDs through XML`, () => {
+      const archive = { $top: { root: { UID: 1 } }, $objects: ['$null', 'x'] };
+      const binary = buildBinary(archive);
+      const xml = fn(parseBinary(binary));
+      expect(parse(xml)).toEqual({ $top: { root: { CF$UID: 1 } }, $objects: ['$null', 'x'] });
+      expect(buildBinary(parse(xml))).toEqual(binary);
+    });
+  }
+});
+
+describe('cross-realm Date', () => {
+  // A Date from another realm (vm context, iframe) fails `instanceof Date`,
+  // but must still be written as a <date>, not an empty <dict>.
+  const builders = [
+    ['build()', build],
+    ['browser build()', buildBrowser],
+  ] as const;
+
+  for (const [name, fn] of builders) {
+    it(`${name} writes a Date from another realm as <date>`, () => {
+      const date = runInNewContext('new Date(Date.UTC(2020, 0, 2, 3, 4, 5))');
+      expect(date instanceof Date).toBe(false);
+      expect(fn({ d: date }, { pretty: false, headless: true })).toBe(
+        '<plist version="1.0"><dict><key>d</key><date>2020-01-02T03:04:05Z</date></dict></plist>',
       );
     });
   }
