@@ -1,6 +1,7 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValueWithBigInt } from './parse.js';
 import { formatXmlDate } from './xml-date.js';
+import { plistUid } from './uid.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -97,6 +98,16 @@ function walk_obj(
         ? next
         : new Uint8Array(next.buffer as ArrayBuffer, next.byteOffset, next.byteLength);
     next_child.ele('data').raw(uint8ArrayToBase64(bytes));
+  } else if (
+    typeof next === 'object' &&
+    next !== null &&
+    !(next instanceof Date) &&
+    plistUid(next) !== undefined
+  ) {
+    // A UID is written as a one-key CF$UID dict, as CoreFoundation does
+    const dict = next_child.ele('dict');
+    dict.ele('key').txt('CF$UID');
+    dict.ele('integer').txt(String(plistUid(next)));
   } else if (typeof next === 'object' && next !== null && !(next instanceof Date)) {
     next_child = next_child.ele('dict');
     for (const prop in next as Record<string, unknown>) {

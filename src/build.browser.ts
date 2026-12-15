@@ -1,5 +1,6 @@
 import type { PlistValueWithBigInt } from './parse.browser.js';
 import { formatXmlDate } from './xml-date.js';
+import { plistUid } from './uid.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -74,6 +75,17 @@ export function build(obj: PlistValueWithBigInt, opts?: BuildOptions): string {
           ? value
           : new Uint8Array(value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
       emit(depth, '<data>' + uint8ArrayToBase64(bytes) + '</data>');
+    } else if (
+      typeof value === 'object' &&
+      value !== null &&
+      !(value instanceof Date) &&
+      plistUid(value) !== undefined
+    ) {
+      // A UID is written as a one-key CF$UID dict, as CoreFoundation does
+      emit(depth, '<dict>');
+      emit(depth + 1, '<key>CF$UID</key>');
+      emit(depth + 1, '<integer>' + plistUid(value) + '</integer>');
+      emit(depth, '</dict>');
     } else if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
       emit(depth, '<dict>');
       for (const prop in value as Record<string, unknown>) {
