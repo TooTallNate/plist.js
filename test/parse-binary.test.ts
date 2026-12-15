@@ -211,6 +211,35 @@ describe('buildBinary roundtrip', () => {
 		expect(result).toEqual({ UID: 123 });
 	});
 
+	it('should serialize single-key CF$UID dictionaries as binary UIDs', () => {
+		const input = [
+			{ 'CF$UID': 0 },
+			{ 'CF$UID': 255 },
+			{ 'CF$UID': 256 },
+			{ plain: 1, uid: { 'CF$UID': 65536 } },
+			{ 'CF$UID': 0xffffffffn },
+		] as unknown as PlistValue;
+
+		expect(parseBinary(buildBinary(input))).toEqual([
+			{ UID: 0 },
+			{ UID: 255 },
+			{ UID: 256 },
+			{ plain: 1, uid: { UID: 65536 } },
+			{ UID: 0xffffffff },
+		]);
+	});
+
+	it('should preserve invalid or multi-key CF$UID dictionaries', () => {
+		const input = [
+			{ 'CF$UID': -1 },
+			{ 'CF$UID': 1.5 },
+			{ 'CF$UID': 0x100000000 },
+			{ 'CF$UID': '42' },
+			{ 'CF$UID': 7, other: 1 },
+		];
+		expect(parseBinary(buildBinary(input))).toEqual(input);
+	});
+
 	it('should deduplicate strings', () => {
 		const obj = { a: 'shared', b: 'shared', c: 'shared' };
 		const binary = buildBinary(obj);
