@@ -151,7 +151,7 @@ writeFileSync('Info.plist', data);
 | `<data>` | `Uint8Array` |
 | `<array>` | `Array` |
 | `<dict>` | `Object` |
-| UID (binary) | `{ UID: number }`, written to XML as `<dict><key>CF$UID</key><integer>n</integer></dict>` like CoreFoundation |
+| UID (binary) | `{ "CF$UID": number }`, the same form CoreFoundation uses for XML, so UIDs round-trip between binary and XML |
 
 ## Browser Usage
 

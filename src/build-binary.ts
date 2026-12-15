@@ -117,7 +117,7 @@ function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
 			return idx;
 		}
 
-		// Check for UID
+		// Legacy (pre-v6) { UID: n } form, still accepted
 		const obj = val as { [key: string]: PlistValueWithBigInt };
 		const keys = Object.keys(obj);
 		if ('UID' in obj && typeof obj.UID === 'number' && keys.length === 1) {

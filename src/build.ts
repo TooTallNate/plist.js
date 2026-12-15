@@ -101,7 +101,7 @@ function walk_obj(
   } else if (typeof next === 'object' && next !== null && !isDate(next)) {
     const uid = plistUid(next);
     if (uid !== undefined) {
-      // A UID is written as a one-key CF$UID dict, as CoreFoundation does
+      // Legacy (pre-v6) { UID: n }: write it as the CF$UID dict CoreFoundation uses
       const dict = next_child.ele('dict');
       dict.ele('key').txt('CF$UID');
       dict.ele('integer').txt(String(uid));

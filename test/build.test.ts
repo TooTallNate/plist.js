@@ -290,8 +290,9 @@ describe('Date sub-second precision', () => {
 });
 
 describe('UID', () => {
-  // parseBinary() returns a binary UID as { UID: n }. CoreFoundation writes a
-  // UID to XML as a one-key CF$UID dict, and reads that dict back as a UID.
+  // parseBinary() returns a binary UID as { CF$UID: n }, the one-key dict
+  // CoreFoundation uses for UIDs in XML. The legacy (pre-v6) { UID: n } form
+  // is still written as a CF$UID dict.
   const builders = [
     ['build()', build],
     ['browser build()', buildBrowser],
@@ -315,10 +316,13 @@ describe('UID', () => {
     });
 
     it(`${name} round-trips binary UIDs through XML`, () => {
-      const archive = { $top: { root: { UID: 1 } }, $objects: ['$null', 'x'] };
+      const archive = { $top: { root: { CF$UID: 1 } }, $objects: ['$null', 'x'] };
       const binary = buildBinary(archive);
-      const xml = fn(parseBinary(binary));
-      expect(parse(xml)).toEqual({ $top: { root: { CF$UID: 1 } }, $objects: ['$null', 'x'] });
+      const parsed = parseBinary(binary);
+      expect(parsed).toEqual(archive);
+      const xml = fn(parsed);
+      expect(xml).toContain('<key>CF$UID</key>');
+      expect(parse(xml)).toEqual(archive);
       expect(buildBinary(parse(xml))).toEqual(binary);
     });
   }

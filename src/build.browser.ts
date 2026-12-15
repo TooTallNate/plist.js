@@ -78,7 +78,7 @@ export function build(obj: PlistValueWithBigInt, opts?: BuildOptions): string {
     } else if (typeof value === 'object' && value !== null && !isDate(value)) {
       const uid = plistUid(value);
       if (uid !== undefined) {
-        // A UID is written as a one-key CF$UID dict, as CoreFoundation does
+        // Legacy (pre-v6) { UID: n }: write it as the CF$UID dict CoreFoundation uses
         emit(depth, '<dict>');
         emit(depth + 1, '<key>CF$UID</key>');
         emit(depth + 1, '<integer>' + uid + '</integer>');
