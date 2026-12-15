@@ -111,11 +111,15 @@ export const defaultBuildOperations: Readonly<BuildOperations> = Object.freeze({
 export function mergeOperations<T extends object>(defaults: Readonly<T>, overrides: Partial<T> | undefined): Readonly<T> {
   if (!overrides) return defaults;
   const merged = {} as T;
-  for (const key of Object.keys(defaults) as (keyof T)[]) {
-    merged[key] = overrides[key] ?? defaults[key];
+  const keys = objectKeys(defaults) as (keyof T)[];
+  for (let i = 0; i < keys.length; i++) {
+    merged[keys[i]] = overrides[keys[i]] ?? defaults[keys[i]];
   }
   return merged;
 }
+
+// captured, so that operations passed in still apply if `Object.keys` is patched later
+const objectKeys = Object.keys;
 
 /**
  * The operations `parse()`, `parseBinary()` and `parseOpenStep()` use to

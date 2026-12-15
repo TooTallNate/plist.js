@@ -283,6 +283,26 @@ build(value, {
 });
 ```
 
+### Operations that don't run user code
+
+The default operations are deliberately plain: they call `date.getTime()`, read `bytes.buffer` / `byteOffset` / `byteLength`, read properties with `value[key]` (running getters), and use the current global `Date` and `Uint8Array`. That's fine for ordinary values. If you build plists from **untrusted** values, or parse in an environment where built-ins may have been tampered with, you can supply operations that observe and create values **without running user code**. [`test/examples/hardened-operations.ts`](test/examples/hardened-operations.ts) is a complete example, covered by its own tests, that you can copy:
+
+```ts
+import { buildBinary, parse } from 'plist';
+import { hardenedBuildOperations, hardenedParseOperations } from './hardened-operations.js';
+
+buildBinary(untrusted, { operations: hardenedBuildOperations });
+parse(input, { operations: hardenedParseOperations });
+```
+
+The techniques it uses:
+- **Capture built-ins at load:** capture every built-in you apply to a value when your module loads, and call it on the value directly (`uncurryThis(Date.prototype.getTime)(date)`). Own properties that shadow built-in members (`date.getTime`, `bytes.byteLength`, `Symbol.toStringTag`, `Symbol.species`, …) and built-ins patched later then have no effect.
+- **Brand checks:** check types through internal slots (call a captured getter like `ArrayBuffer.prototype.byteLength` inside `try`) instead of `instanceof` or `Object.prototype.toString`. That works across realms and can't be faked with `Symbol.toStringTag` or a borrowed prototype.
+- **Read through descriptors:** implement `get` with `Object.getOwnPropertyDescriptor`, and refuse accessors (throw) instead of running them.
+- **Define, don't assign:** implement `set` with a captured `Object.defineProperty`, so no setter on `Object.prototype` or `Array.prototype` runs. Plain assignment is safe, and much faster, when the key isn't `in` the prototype. (The default `set` already does this for dict keys.)
+
+Limits: a `Proxy` still runs its traps (`getPrototypeOf`, `ownKeys`, `getOwnPropertyDescriptor`), because JavaScript can't detect a Proxy. Operations cover how the library touches *values*; its own internals still use the built-ins of the moment, and so does xmlbuilder in the Node `build()`.
+
 ### `PlistValue`
 
 ```ts
