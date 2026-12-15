@@ -200,7 +200,7 @@ Parse an OpenStep/ASCII plist.
 The parsers create every value they return through a `ParseOperations` object, and never inspect the values they create. All validation happens on the input first. Pass `opts.operations` to override any of its members; the rest fall back to `defaultParseOperations`. Use this to:
 
 - **create values in another realm:** use the intrinsics of a `node:vm` context or iframe, so `instanceof` works there
-- **create values in another JavaScript runtime:** return handles to values in a WASM-hosted engine or a remote process
+- **create values in another JavaScript runtime:** return handles to values in a WASM-hosted engine or a remote process (see [`test/examples/quickjs-wasi.ts`](test/examples/quickjs-wasi.ts) for QuickJS)
 
 | Operation | Default |
 | --- | --- |
@@ -254,8 +254,8 @@ Build a binary plist (bplist00).
 
 The builders never touch the input directly. Every type check, property read and conversion goes through a `BuildOperations` object. Pass `opts.operations` to override any of its members; the rest fall back to `defaultBuildOperations` (native JavaScript behavior). Use this to:
 
-- **serialize without running user code:** e.g. read properties through descriptors instead of running getters, or check types through internal slots instead of `instanceof`
-- **serialize values from another JavaScript runtime:** implement the operations over handles to values in a `node:vm` context, a WASM-hosted engine or a remote process
+- **serialize without running user code:** e.g. read properties through descriptors instead of running getters, or check types through internal slots instead of `instanceof` (see [Operations that don't run user code](#operations-that-dont-run-user-code))
+- **serialize values from another JavaScript runtime:** implement the operations over handles to values in a `node:vm` context, a WASM-hosted engine or a remote process (see [`test/examples/quickjs-wasi.ts`](test/examples/quickjs-wasi.ts) for QuickJS)
 
 | Operation | Default | Called for |
 | --- | --- | --- |
