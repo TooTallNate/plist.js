@@ -197,8 +197,12 @@ describe('buildBinary roundtrip', () => {
 		expect(parseBinary(buildBinary(obj))).toEqual(obj);
 	});
 
-	it.each([2 ** 32, -1, 1.5, NaN])('buildBinary rejects UID %s instead of wrapping it', uid => {
-		expect(() => buildBinary({ UID: uid })).toThrow(/does not fit in 32 bits/);
+	it('should write a { UID } object as a normal dict', () => {
+		for (const obj of [{ UID: 123 }, { UID: 2 ** 32 }, { UID: -1 }]) {
+			const binary = buildBinary(obj);
+			expect(binary[8]).toBe(0xd1); // a one-entry dict, not a UID
+			expect(parseBinary(binary)).toEqual(obj);
+		}
 	});
 
 	it('should roundtrip a UID at UINT32_MAX', () => {
@@ -211,12 +215,6 @@ describe('buildBinary roundtrip', () => {
 		expect(binary[8]).toBe(0x80); // written as a UID object, not a dict
 		expect(parseBinary(binary)).toEqual({ 'CF$UID': 123 });
 		expect(parse(binary)).toEqual({ 'CF$UID': 123 });
-	});
-
-	it('should still accept the legacy { UID } form when building', () => {
-		const legacy = buildBinary({ UID: 123 });
-		expect(legacy).toEqual(buildBinary({ 'CF$UID': 123 }));
-		expect(parseBinary(legacy)).toEqual({ 'CF$UID': 123 });
 	});
 
 	it('should serialize single-key CF$UID dictionaries as binary UIDs', () => {
@@ -236,10 +234,11 @@ describe('buildBinary roundtrip', () => {
 			{ plain: 1, uid: { 'CF$UID': 65536 } },
 			{ 'CF$UID': 0xffffffff },
 		]);
-		// Written as real UID objects: same bytes as the legacy { UID } form
-		expect(binary).toEqual(
-			buildBinary([{ UID: 0 }, { UID: 255 }, { UID: 256 }, { plain: 1, uid: { UID: 65536 } }, { UID: 0xffffffff }]),
-		);
+		// Each is written as a real UID object (marker 0x8n, the root object
+		// starts at offset 8), not a dict (0xDn)
+		expect(buildBinary({ 'CF$UID': 0 })[8]).toBe(0x80);
+		expect(buildBinary({ 'CF$UID': 256 })[8]).toBe(0x81);
+		expect(buildBinary({ 'CF$UID': 0xffffffff })[8]).toBe(0x83);
 	});
 
 	it('should preserve invalid or multi-key CF$UID dictionaries', () => {
