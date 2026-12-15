@@ -1,7 +1,6 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
 import { formatXmlDate, isDate } from './xml-date.js';
-import { plistUid } from './uid.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -99,14 +98,6 @@ function walk_obj(
         : new Uint8Array(next.buffer as ArrayBuffer, next.byteOffset, next.byteLength);
     next_child.ele('data').raw(uint8ArrayToBase64(bytes));
   } else if (typeof next === 'object' && next !== null && !isDate(next)) {
-    const uid = plistUid(next);
-    if (uid !== undefined) {
-      // A UID is written as a one-key CF$UID dict, as CoreFoundation does
-      const dict = next_child.ele('dict');
-      dict.ele('key').txt('CF$UID');
-      dict.ele('integer').txt(String(uid));
-      return;
-    }
     next_child = next_child.ele('dict');
     for (const prop in next as Record<string, unknown>) {
       if (Object.hasOwn(next as Record<string, unknown>, prop)) {

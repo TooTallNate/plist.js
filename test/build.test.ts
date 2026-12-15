@@ -290,35 +290,28 @@ describe('Date sub-second precision', () => {
 });
 
 describe('UID', () => {
-  // parseBinary() returns a binary UID as { UID: n }. CoreFoundation writes a
-  // UID to XML as a one-key CF$UID dict, and reads that dict back as a UID.
+  // parseBinary() returns a binary UID as { CF$UID: n }, the one-key dict
+  // CoreFoundation uses for UIDs in XML, so build() needs no special case.
   const builders = [
     ['build()', build],
     ['browser build()', buildBrowser],
   ] as const;
 
   for (const [name, fn] of builders) {
-    it(`${name} writes { UID } as a CF$UID dict`, () => {
+    it(`${name} writes a { UID } object as a normal dict`, () => {
       expect(fn({ UID: 5 }, { pretty: false, headless: true })).toBe(
-        '<plist version="1.0"><dict><key>CF$UID</key><integer>5</integer></dict></plist>',
+        '<plist version="1.0"><dict><key>UID</key><integer>5</integer></dict></plist>',
       );
-      expect(fn({ root: { UID: 0xffffffff } }, { pretty: false, headless: true })).toBe(
-        '<plist version="1.0"><dict><key>root</key><dict><key>CF$UID</key><integer>4294967295</integer></dict></dict></plist>',
-      );
-    });
-
-    it(`${name} leaves other UID-like dicts alone`, () => {
-      for (const v of [-1, 1.5, 2 ** 32, '5']) {
-        expect(fn({ UID: v } as unknown as PlistValue, { pretty: false })).toContain('<key>UID</key>');
-      }
-      expect(fn({ UID: 1, other: 2 }, { pretty: false })).toContain('<key>UID</key><integer>1</integer><key>other</key>');
     });
 
     it(`${name} round-trips binary UIDs through XML`, () => {
-      const archive = { $top: { root: { UID: 1 } }, $objects: ['$null', 'x'] };
+      const archive = { $top: { root: { CF$UID: 1 } }, $objects: ['$null', 'x'] };
       const binary = buildBinary(archive);
-      const xml = fn(parseBinary(binary));
-      expect(parse(xml)).toEqual({ $top: { root: { CF$UID: 1 } }, $objects: ['$null', 'x'] });
+      const parsed = parseBinary(binary);
+      expect(parsed).toEqual(archive);
+      const xml = fn(parsed);
+      expect(xml).toContain('<key>CF$UID</key>');
+      expect(parse(xml)).toEqual(archive);
       expect(buildBinary(parse(xml))).toEqual(binary);
     });
   }

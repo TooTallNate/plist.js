@@ -51,6 +51,8 @@ type ObjEntry = {
 	childRefs?: number[];
 	keyRefs?: number[];
 	valueRefs?: number[];
+	/** Set when `value` is a one-key `{ "CF$UID": n }` dict, written as a binary UID */
+	uid?: number;
 };
 
 /**
@@ -117,21 +119,15 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 			return idx;
 		}
 
-		// Check for UID
 		const obj = val as { [key: string]: PlistValue };
 		const keys = Object.keys(obj);
-		if ('UID' in obj && typeof obj.UID === 'number' && keys.length === 1) {
-			const idx = objects.length;
-			objects.push({ value: val });
-			return idx;
-		}
 
 		if (keys.length === 1 && keys[0] === 'CF$UID') {
 			const value = obj['CF$UID'];
 			const uid = typeof value === 'bigint' ? Number(value) : value;
 			if (typeof uid === 'number' && Number.isInteger(uid) && uid >= 0 && uid <= 0xffffffff) {
 				const idx = objects.length;
-				objects.push({ value: { UID: uid } });
+				objects.push({ value: val, uid });
 				return idx;
 			}
 		}
@@ -250,13 +246,9 @@ function serializeObject(
 		return withSizeHeader(0xa, refs.length, payload);
 	}
 
-	// Check for UID
-	const obj = val as { [key: string]: PlistValue };
-	if ('UID' in obj && typeof obj.UID === 'number' && Object.keys(obj).length === 1) {
-		const uid = obj.UID as number;
-		if (!Number.isInteger(uid) || uid < 0 || uid > 0xffffffff) {
-			throw new RangeError(`UID ${uid} does not fit in 32 bits`);
-		}
+	// UID (a one-key { "CF$UID": n } dict, range-checked in flattenObjects)
+	if (entry.uid !== undefined) {
+		const uid = entry.uid;
 		const size = uid <= 0xff ? 1 : uid <= 0xffff ? 2 : 4;
 		const buf = new Uint8Array(1 + size);
 		const v = new DataView(buf.buffer);

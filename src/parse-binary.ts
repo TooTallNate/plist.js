@@ -227,7 +227,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue {
           uid = uid * 256 + view.getUint8(offset + i);
           if (uid > 0xffffffff) throw new RangeError('Binary plist UID exceeds 32 bits');
         }
-        return { UID: uid };
+        return { 'CF$UID': uid };
       }
 
       case 0xa: { // array
