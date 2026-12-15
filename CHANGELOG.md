@@ -1,5 +1,50 @@
 # plist
 
+## 6.0.0
+
+### Major Changes
+
+- 7d30e26: `parse()` and `parseBinary()` now return integers outside the safe integer range as an exact `bigint` by default (`bigint: true` is the new default). Before, a value like `9223372036854775807` was silently rounded to `9223372036854776000`, so reading and writing a plist could change it. Safe integers are still `number`.
+
+  `PlistValue` now includes `bigint`, and the new `PlistValueWithoutBigInt` type is the v5 union. `PlistValueWithBigInt` is a deprecated alias for `PlistValue`.
+
+  To upgrade:
+
+  - Code that handles `PlistValue` may need a `typeof value === 'bigint'` case, and `JSON.stringify()` throws on a `bigint` unless you pass a replacer.
+  - XML `<integer>` values outside the 64-bit range (`-2^63`..`2^64 - 1`) now throw, like CoreFoundation, instead of becoming an imprecise `number`.
+  - Pass `{ bigint: false }` to get the v5 behavior (every integer is a `number`, typed as `PlistValueWithoutBigInt`).
+
+- 438a310: Binary plist UIDs are now `{ "CF$UID": n }` instead of `{ UID: n }`.
+
+  - **Parsing:** `parseBinary()` (and `parse()` with binary input) returns a UID as `{ "CF$UID": n }`. That's the one-key dictionary CoreFoundation uses for UIDs in XML, and what `parse()` already returns for XML keyed archives (`NSKeyedArchiver`). Binary and XML archives now parse to the same value and round-trip between formats without conversion.
+  - **Building:** `buildBinary()` no longer treats `{ UID: n }` as a UID. It is written as an ordinary dictionary with a `UID` key, like any other object, so it no longer throws for out-of-range values. To write a UID, pass `{ "CF$UID": n }` (an integer from 0 to `UINT32_MAX`).
+
+  To migrate, replace `value.UID` with `value["CF$UID"]` when reading, and `{ UID: n }` with `{ "CF$UID": n }` when building.
+
+### Minor Changes
+
+- 2d16838: Add pluggable build operations. `build()` and `buildBinary()` take an `operations` option: a partial `BuildOperations` object (`typeOf`, `toPrimitive`, `kindOf`, `timeOf`, `bytesOf`, `lengthOf`, `keysOf`, `get`). The builders inspect their input only through it. Members you leave out fall back to the new `defaultBuildOperations` export, which keeps the existing behavior.
+
+  Use it to serialize without running user code, for example by reading properties through descriptors, or to build a plist from values in another JavaScript runtime through handles. `buildBinary()` now takes an options argument too.
+
+- daa71e8: Add pluggable parse operations. `parse()`, `parseBinary()` and `parseOpenStep()` take an `operations` option: a partial `ParseOperations` object (`fromPrimitive`, `createDate`, `createData`, `createArray`, `createDict`, `set`). Every value a parser returns is created through it, and the parsers never inspect the values they create. Members you leave out fall back to the new `defaultParseOperations` export, which keeps the existing behavior.
+
+  Use it to create values with the intrinsics of another realm (a `node:vm` context), or as handles to values in another JavaScript runtime. With `operations`, the return type is `unknown`.
+
+### Patch Changes
+
+- 0b45115: Handle values from another realm (an iframe, a `vm` context, a worker) the same as local ones:
+
+  - **`buildBinary()`** writes a foreign `Date` as a date, where it used to write an empty dictionary.
+  - **`build()`, `buildBinary()` and the browser `build()`** write a foreign `ArrayBuffer` as `<data>`, where they used to write an empty dictionary.
+  - **`parse()` and the browser `parse()`** accept a binary plist in a foreign `Uint8Array` or `ArrayBuffer`. They used to try to parse it as XML and throw "source is not a string".
+
+  The checks now use built-in brand checks instead of `instanceof`. An object that only _claims_ to be a `Date` or `ArrayBuffer`, through `Symbol.toStringTag` or by inheriting the prototype, is now written as a dictionary instead of being treated as one.
+
+- 595e314: Parsers no longer use plain assignment to create dict keys. A setter on a polluted `Object.prototype` used to run, and a key like `hasOwnProperty` threw when `Object.prototype` was frozen (for example under SES `lockdown()`).
+
+  The builders read each dict value exactly once and an array's `length` once, so getters run once. That includes the `CF$UID` value in `buildBinary()`. Dicts are walked with `Object.keys()`. The type checks no longer read `Symbol.toStringTag`.
+
 ## 5.2.2
 
 ### Patch Changes
