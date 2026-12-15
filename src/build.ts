@@ -1,6 +1,7 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
-import { formatXmlDate, isDate } from './xml-date.js';
+import { formatXmlDate } from './xml-date.js';
+import { isArrayBuffer, isDate, isUint8Array } from './is.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -88,12 +89,12 @@ function walk_obj(
     for (let i = 0; i < next.length; i++) {
       walk_obj(next[i], next_child, dateMilliseconds);
     }
-  } else if (next instanceof ArrayBuffer) {
+  } else if (isArrayBuffer(next)) {
     next_child.ele('data').raw(uint8ArrayToBase64(new Uint8Array(next)));
   } else if (ArrayBuffer.isView(next)) {
     // Handles Uint8Array, Buffer, and all typed arrays
     const bytes =
-      next instanceof Uint8Array
+      isUint8Array(next)
         ? next
         : new Uint8Array(next.buffer as ArrayBuffer, next.byteOffset, next.byteLength);
     next_child.ele('data').raw(uint8ArrayToBase64(bytes));

@@ -1,4 +1,5 @@
 import type { PlistValue } from './parse.js';
+import { isArrayBuffer, isDate } from './is.js';
 
 const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
@@ -95,14 +96,14 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 			return addPrimitive(val);
 		}
 
-		if (val instanceof Date) {
+		if (isDate(val)) {
 			const idx = objects.length;
 			objects.push({ value: val });
 			return idx;
 		}
 
 		// every ArrayBuffer view is <data>, as in build()
-		if (val instanceof ArrayBuffer || ArrayBuffer.isView(val)) {
+		if (isArrayBuffer(val) || ArrayBuffer.isView(val)) {
 			const idx = objects.length;
 			const bytes = ArrayBuffer.isView(val)
 				? new Uint8Array(val.buffer as ArrayBuffer, val.byteOffset, val.byteLength)
@@ -224,7 +225,7 @@ function serializeObject(
 		return withSizeHeader(0x6, val.length, payload);
 	}
 
-	if (val instanceof Date) {
+	if (isDate(val)) {
 		const buf = new Uint8Array(9);
 		const v = new DataView(buf.buffer);
 		buf[0] = 0x33;
@@ -232,6 +233,7 @@ function serializeObject(
 		return buf;
 	}
 
+	// data was copied into a local Uint8Array in flattenObjects()
 	if (val instanceof Uint8Array) {
 		return withSizeHeader(0x4, val.length, val);
 	}

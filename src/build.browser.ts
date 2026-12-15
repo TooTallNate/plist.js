@@ -1,5 +1,6 @@
 import type { PlistValue } from './parse.browser.js';
-import { formatXmlDate, isDate } from './xml-date.js';
+import { formatXmlDate } from './xml-date.js';
+import { isArrayBuffer, isDate, isUint8Array } from './is.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -66,11 +67,11 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
         walk(value[i], depth + 1);
       }
       emit(depth, '</array>');
-    } else if (value instanceof ArrayBuffer) {
+    } else if (isArrayBuffer(value)) {
       emit(depth, '<data>' + uint8ArrayToBase64(new Uint8Array(value)) + '</data>');
     } else if (ArrayBuffer.isView(value)) {
       const bytes =
-        value instanceof Uint8Array
+        isUint8Array(value)
           ? value
           : new Uint8Array(value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
       emit(depth, '<data>' + uint8ArrayToBase64(bytes) + '</data>');
