@@ -53,9 +53,15 @@ function invariant(test: boolean, message: string): asserts test {
   }
 }
 
+/**
+ * A parsed plist value. Integers outside `Number.MIN_SAFE_INTEGER`..
+ * `Number.MAX_SAFE_INTEGER` are an exact `bigint`; all other integers are a
+ * `number`.
+ */
 export type PlistValue =
   | string
   | number
+  | bigint
   | boolean
   | Date
   | Uint8Array
@@ -64,26 +70,32 @@ export type PlistValue =
   | null;
 
 /**
- * A parsed plist value when `parse()` or `parseBinary()` is called with
- * `{ bigint: true }`: integers outside the safe integer range are an exact
- * `bigint` instead of a rounded `number`.
+ * A parsed plist value without `bigint`, as returned by `parse()` and
+ * `parseBinary()` with `{ bigint: false }`.
  */
-export type PlistValueWithBigInt =
+export type PlistValueWithoutBigInt =
   | string
   | number
-  | bigint
   | boolean
   | Date
   | Uint8Array
-  | PlistValueWithBigInt[]
-  | { [key: string]: PlistValueWithBigInt }
+  | PlistValueWithoutBigInt[]
+  | { [key: string]: PlistValueWithoutBigInt }
   | null;
+
+/**
+ * @deprecated `PlistValue` includes `bigint` since v6. Use `PlistValue`.
+ */
+export type PlistValueWithBigInt = PlistValue;
 
 export interface ParseOptions {
   /**
    * Return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`
-   * as `bigint` so they keep every digit. Safe integers are still `number`.
-   * XML integers outside the 64-bit range throw. Defaults to `false`.
+   * as an exact `bigint`. Safe integers are always `number`, and XML integers
+   * outside the 64-bit range throw, like CoreFoundation. Defaults to `true`.
+   *
+   * Pass `false` to get every integer as a `number`, as in v5: integers beyond
+   * 2^53 are rounded, and XML integers are read with `parseInt()`.
    */
   bigint?: boolean;
 }
@@ -96,21 +108,17 @@ export interface ParseOptions {
  */
 export function parse(
   xml: string | Uint8Array | ArrayBuffer,
-  opts: ParseOptions & { bigint: true },
-): PlistValueWithBigInt;
+  opts: ParseOptions & { bigint: false },
+): PlistValueWithoutBigInt;
 export function parse(
   xml: string | Uint8Array | ArrayBuffer,
-  opts?: ParseOptions & { bigint?: false },
+  opts?: ParseOptions,
 ): PlistValue;
 export function parse(
   xml: string | Uint8Array | ArrayBuffer,
   opts?: ParseOptions,
-): PlistValueWithBigInt;
-export function parse(
-  xml: string | Uint8Array | ArrayBuffer,
-  opts?: ParseOptions,
-): PlistValueWithBigInt {
-  const bigint = opts?.bigint === true;
+): PlistValue {
+  const bigint = opts?.bigint !== false;
   // Handle binary plist input
   if (xml instanceof ArrayBuffer) {
     return parseBinary(new Uint8Array(xml), { bigint });
@@ -154,11 +162,11 @@ export function parse(
 /**
  * Convert an XML based plist document into a JSON representation.
  */
-function parsePlistXML(node: Node, bigint: boolean): PlistValueWithBigInt {
+function parsePlistXML(node: Node, bigint: boolean): PlistValue {
   if (!node) return null;
 
   if (node.nodeName === "plist") {
-    const new_arr: PlistValueWithBigInt[] = [];
+    const new_arr: PlistValue[] = [];
     if (isEmptyNode(node)) {
       return new_arr;
     }
@@ -169,7 +177,7 @@ function parsePlistXML(node: Node, bigint: boolean): PlistValueWithBigInt {
     }
     return new_arr;
   } else if (node.nodeName === "dict") {
-    const new_obj: { [key: string]: PlistValueWithBigInt } = {};
+    const new_obj: { [key: string]: PlistValue } = {};
     let key: string | null = null;
     let counter = 0;
     if (isEmptyNode(node)) {
@@ -198,7 +206,7 @@ function parsePlistXML(node: Node, bigint: boolean): PlistValueWithBigInt {
 
     return new_obj;
   } else if (node.nodeName === "array") {
-    const new_arr: PlistValueWithBigInt[] = [];
+    const new_arr: PlistValue[] = [];
     if (isEmptyNode(node)) {
       return new_arr;
     }

@@ -1,5 +1,5 @@
 import xmlbuilder from 'xmlbuilder';
-import type { PlistValueWithBigInt } from './parse.js';
+import type { PlistValue } from './parse.js';
 import { formatXmlDate, isDate } from './xml-date.js';
 import { plistUid } from './uid.js';
 
@@ -36,7 +36,7 @@ export interface BuildOptions {
  * @param opts - optional options object
  * @returns converted plist XML string
  */
-export function build(obj: PlistValueWithBigInt, opts?: BuildOptions): string {
+export function build(obj: PlistValue, opts?: BuildOptions): string {
   const XMLHDR = {
     version: '1.0',
     encoding: 'UTF-8',

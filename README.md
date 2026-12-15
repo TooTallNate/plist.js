@@ -64,12 +64,14 @@ const obj = parse(new Uint8Array(buf));
 const obj2 = parseBinary(new Uint8Array(buf));
 ```
 
-Integers are `number` by default, so values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1) lose precision. Pass `{ bigint: true }` to get those as an exact `bigint`. `build()` and `buildBinary()` write a `bigint` back as an `<integer>`, so wide values round-trip:
+Integers that fit in a `number` exactly (up to `Number.MAX_SAFE_INTEGER`, 2^53 - 1) are returned as `number`. Wider 64-bit integers are returned as an exact `bigint`. `build()` and `buildBinary()` write a `bigint` back as an `<integer>`, so wide values round-trip:
 
 ```ts
-const obj = parse(input, { bigint: true });
+const obj = parse(input);
 buildBinary(obj); // 64-bit integers are preserved exactly
 ```
+
+Pass `{ bigint: false }` to always get a `number`, as in v5. Integers beyond 2^53 are then rounded. Note that `JSON.stringify()` throws on a `bigint`, so pass a replacer if a parsed plist may contain wide integers.
 
 ### OpenStep Plists
 
@@ -144,7 +146,7 @@ writeFileSync('Info.plist', data);
 | Plist Type | JavaScript Type |
 |---|---|
 | `<string>` | `string` |
-| `<integer>` | `number` (`bigint` for unsafe integers with `{ bigint: true }`) |
+| `<integer>` | `number`, or `bigint` outside the safe integer range |
 | `<real>` | `number` |
 | `<true/>` / `<false/>` | `boolean` |
 | `<date>` | `Date` |
@@ -172,23 +174,23 @@ The browser build uses native `DOMParser` and string-based XML building, so `@xm
 Parse a plist. Format is auto-detected.
 
 - **input**: `string | Uint8Array | ArrayBuffer`
-- **opts.bigint**: `boolean` (default: `false`) — return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER` as an exact `bigint` instead of a rounded `number`. Safe integers are still `number`. XML `<integer>` values outside the 64-bit range (`-2^63`..`2^64 - 1`) throw, like CoreFoundation.
-- **returns**: `PlistValue` (`PlistValueWithBigInt` with `{ bigint: true }`)
+- **opts.bigint**: `boolean` (default: `true`) — return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER` as an exact `bigint`. Safe integers are always `number`. XML `<integer>` values outside the 64-bit range (`-2^63`..`2^64 - 1`) throw, like CoreFoundation. Pass `false` to get every integer as a (possibly rounded) `number`, as in v5.
+- **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`)
 
 ### `parseBinary(data, opts?)`
 
 Parse a binary plist (bplist00).
 
 - **data**: `Uint8Array`
-- **opts.bigint**: `boolean` (default: `false`) — same as for `parse()`
-- **returns**: `PlistValue` (`PlistValueWithBigInt` with `{ bigint: true }`)
+- **opts.bigint**: `boolean` (default: `true`) — same as for `parse()`
+- **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`)
 
 ### `parseOpenStep(input)`
 
 Parse an OpenStep/ASCII plist.
 
 - **input**: `string`
-- **returns**: `PlistValue`
+- **returns**: `PlistValueWithoutBigInt` (OpenStep plists have no integer type)
 
 ### `build(obj, opts?)`
 
@@ -216,6 +218,7 @@ Build a binary plist (bplist00).
 type PlistValue =
   | string
   | number
+  | bigint
   | boolean
   | Date
   | Uint8Array
@@ -224,7 +227,7 @@ type PlistValue =
   | null;
 ```
 
-`PlistValueWithBigInt` is the same union plus `bigint`. It is returned by `parse()` and `parseBinary()` with `{ bigint: true }` and accepted by `build()` and `buildBinary()`.
+`PlistValueWithoutBigInt` is the same union without `bigint`. It is returned by `parse()` and `parseBinary()` with `{ bigint: false }`. `PlistValueWithBigInt` is a deprecated alias for `PlistValue`.
 
 ## License
 

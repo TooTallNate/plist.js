@@ -1,4 +1,4 @@
-import type { PlistValue } from './parse.js';
+import type { PlistValueWithoutBigInt } from './parse.js';
 import { assertSafeKey } from './safe-key.js';
 
 class OpenStepParser {
@@ -42,7 +42,7 @@ class OpenStepParser {
     }
   }
 
-  parseValue(): PlistValue {
+  parseValue(): PlistValueWithoutBigInt {
     this.skipWhitespaceAndComments();
     if (this.pos >= this.input.length) {
       throw new Error('Unexpected end of input');
@@ -55,9 +55,9 @@ class OpenStepParser {
     return this.parseUnquotedString();
   }
 
-  parseDict(): { [key: string]: PlistValue } {
+  parseDict(): { [key: string]: PlistValueWithoutBigInt } {
     this.pos++; // skip {
-    const obj: { [key: string]: PlistValue } = {};
+    const obj: { [key: string]: PlistValueWithoutBigInt } = {};
     while (true) {
       this.skipWhitespaceAndComments();
       if (this.pos >= this.input.length)
@@ -83,9 +83,9 @@ class OpenStepParser {
     }
   }
 
-  parseArray(): PlistValue[] {
+  parseArray(): PlistValueWithoutBigInt[] {
     this.pos++; // skip (
-    const arr: PlistValue[] = [];
+    const arr: PlistValueWithoutBigInt[] = [];
     this.skipWhitespaceAndComments();
     if (this.pos < this.input.length && this.input[this.pos] === ')') {
       this.pos++;
@@ -189,9 +189,10 @@ class OpenStepParser {
 }
 
 /**
- * Parses an OpenStep/ASCII plist string into a PlistValue.
+ * Parses an OpenStep/ASCII plist string into a plist value. OpenStep plists
+ * have no integer type, so the result never contains a `bigint`.
  */
-export function parseOpenStep(input: string): PlistValue {
+export function parseOpenStep(input: string): PlistValueWithoutBigInt {
   const parser = new OpenStepParser(input);
   const value = parser.parseValue();
   return value;
