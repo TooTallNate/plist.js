@@ -202,15 +202,50 @@ Build an XML plist string.
 - **opts.newline**: `string` (default: `"\n"`) — newline string
 - **opts.headless**: `boolean` (default: `false`) — omit the XML declaration and DOCTYPE
 - **opts.invalidCharReplacement**: `string` — replace characters that are not valid in XML output. By default, invalid XML characters throw.
+- **opts.operations**: `Partial<BuildOperations>` — override how `obj` is inspected. See [Build operations](#build-operations).
 - **opts.dateMilliseconds**: `boolean` (default: `false`) — keep the milliseconds of a `Date` (`2020-01-02T03:04:05.123Z`). By default dates are rounded down to the whole second (`2020-01-02T03:04:05Z`), because Apple's XML date format has no fractional seconds and `plutil`, CoreFoundation and Python's `plistlib` can't read a `<date>` that has one. `buildBinary()` always keeps full precision.
 - **returns**: `string`
 
-### `buildBinary(obj)`
+### `buildBinary(obj, opts?)`
 
 Build a binary plist (bplist00).
 
 - **obj**: `PlistValue`
+- **opts.operations**: `Partial<BuildOperations>` — override how `obj` is inspected. See [Build operations](#build-operations).
 - **returns**: `Uint8Array`
+
+### Build operations
+
+The builders never touch the input directly. Every type check, property read and conversion goes through a `BuildOperations` object. Pass `opts.operations` to override any of its members; the rest fall back to `defaultBuildOperations` (native JavaScript behavior). Use this to:
+
+- **serialize without running user code:** e.g. read properties through descriptors instead of running getters, or check types through internal slots instead of `instanceof`
+- **serialize values from another JavaScript runtime:** implement the operations over handles to values in a `node:vm` context, a WASM-hosted engine or a remote process
+
+| Operation | Default | Called for |
+| --- | --- | --- |
+| `typeOf(value)` | `typeof value`, with `'null'` for `null` | every value |
+| `toPrimitive(value)` | `value` | booleans, numbers, bigints, strings |
+| `kindOf(value)` | `'array'`, `'date'`, `'data'` (`ArrayBuffer`, typed array, `DataView`) or `'dict'` | objects |
+| `timeOf(date)` | `date.getTime()` | dates |
+| `bytesOf(data)` | a `Uint8Array` over the same memory | data |
+| `lengthOf(array)` | `array.length`, read once | arrays |
+| `keysOf(dict)` | `Object.keys(dict)` | dicts |
+| `get(value, key)` | `value[key]`, once per element or property | arrays, dicts |
+
+```ts
+import { build } from 'plist';
+
+// Refuse to run getters
+build(value, {
+  operations: {
+    get(target, key) {
+      const desc = Object.getOwnPropertyDescriptor(target, key);
+      if (!desc || !('value' in desc)) throw new TypeError(`Getter for ${String(key)}`);
+      return desc.value;
+    },
+  },
+});
+```
 
 ### `PlistValue`
 

@@ -1,7 +1,7 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
 import { formatXmlDate } from './xml-date.js';
-import { isArrayBuffer, isDate, isUint8Array } from './is.js';
+import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -26,6 +26,12 @@ export interface BuildOptions {
    * default they are rounded down to the whole second.
    */
   dateMilliseconds?: boolean;
+  /**
+   * Override how the input is inspected, e.g. to serialize without running
+   * user code, or to serialize values from another JavaScript runtime
+   * through handles. See `BuildOperations`.
+   */
+  operations?: Partial<BuildOperations>;
   [key: string]: unknown;
 }
 
@@ -36,7 +42,10 @@ export interface BuildOptions {
  * @param opts - optional options object
  * @returns converted plist XML string
  */
-export function build(obj: PlistValue, opts?: BuildOptions): string {
+export function build(obj: PlistValue, opts?: BuildOptions): string;
+/** With `operations`, `obj` can be any value the operations understand */
+export function build(obj: unknown, opts: BuildOptions & { operations: Partial<BuildOperations> }): string;
+export function build(obj: unknown, opts?: BuildOptions): string {
   const XMLHDR = {
     version: '1.0',
     encoding: 'UTF-8',
@@ -61,10 +70,11 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
   }
   doc.att('version', '1.0');
 
-  walk_obj(obj, doc, opts?.dateMilliseconds === true);
+  const ops = mergeOperations(defaultBuildOperations, opts?.operations);
+  walk_obj(obj, doc, ops, opts?.dateMilliseconds === true);
 
   // Pass through any additional options to xmlbuilder, and default `pretty` to `true`
-  const { dateMilliseconds: _dateMilliseconds, ...toStringOpts } = opts ?? {};
+  const { dateMilliseconds: _dateMilliseconds, operations: _operations, ...toStringOpts } = opts ?? {};
   const xmlToStringOptions: xmlbuilder.XMLToStringOptions = {
     ...toStringOpts,
     pretty: opts?.pretty !== false,
@@ -75,50 +85,63 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
 
 /**
  * depth first, recursive traversal of a javascript object. when complete,
- * next_child contains a reference to the build XML object.
+ * next_child contains a reference to the build XML object. The value is only
+ * inspected through `ops`.
  */
 function walk_obj(
   next: unknown,
   next_child: xmlbuilder.XMLElement,
+  ops: Readonly<BuildOperations>,
   dateMilliseconds: boolean,
 ): void {
-  if (typeof next === 'undefined') {
-    return;
-  } else if (Array.isArray(next)) {
-    next_child = next_child.ele('array');
-    for (let i = 0, n = next.length; i < n; i++) {
-      walk_obj(next[i], next_child, dateMilliseconds);
+  switch (ops.typeOf(next)) {
+    case 'number': {
+      const n = ops.toPrimitive(next) as number;
+      const tag_type = Number.isInteger(n) && Math.abs(n) < 1e21 ? 'integer' : 'real';
+      next_child.ele(tag_type).txt(String(n));
+      return;
     }
-  } else if (isArrayBuffer(next)) {
-    next_child.ele('data').raw(uint8ArrayToBase64(new Uint8Array(next)));
-  } else if (ArrayBuffer.isView(next)) {
-    // Handles Uint8Array, Buffer, and all typed arrays
-    const bytes =
-      isUint8Array(next)
-        ? next
-        : new Uint8Array(next.buffer as ArrayBuffer, next.byteOffset, next.byteLength);
-    next_child.ele('data').raw(uint8ArrayToBase64(bytes));
-  } else if (typeof next === 'object' && next !== null && !isDate(next)) {
-    next_child = next_child.ele('dict');
-    // Own enumerable keys, each value read exactly once
-    const keys = Object.keys(next);
-    for (let i = 0; i < keys.length; i++) {
-      const val = (next as Record<string, unknown>)[keys[i]];
-      if (val === undefined || val === null) continue;
-      next_child.ele('key').txt(keys[i]);
-      walk_obj(val, next_child, dateMilliseconds);
+    case 'bigint':
+      next_child.ele('integer').txt(String(ops.toPrimitive(next)));
+      return;
+    case 'boolean':
+      next_child.ele(ops.toPrimitive(next) ? 'true' : 'false');
+      return;
+    case 'string':
+      next_child.ele('string').txt(ops.toPrimitive(next) as string);
+      return;
+    case 'object':
+      break;
+    default:
+      // undefined, null, symbols and functions are skipped
+      return;
+  }
+
+  switch (ops.kindOf(next)) {
+    case 'array': {
+      next_child = next_child.ele('array');
+      for (let i = 0, n = ops.lengthOf(next); i < n; i++) {
+        walk_obj(ops.get(next, i), next_child, ops, dateMilliseconds);
+      }
+      return;
     }
-  } else if (typeof next === 'number') {
-    const tag_type =
-      Number.isInteger(next) && Math.abs(next) < 1e21 ? 'integer' : 'real';
-    next_child.ele(tag_type).txt(next.toString());
-  } else if (typeof next === 'bigint') {
-    next_child.ele('integer').txt(next.toString());
-  } else if (isDate(next)) {
-    next_child.ele('date').txt(formatXmlDate(next, dateMilliseconds));
-  } else if (typeof next === 'boolean') {
-    next_child.ele(next ? 'true' : 'false');
-  } else if (typeof next === 'string') {
-    next_child.ele('string').txt(next);
+    case 'date':
+      next_child.ele('date').txt(formatXmlDate(ops.timeOf(next), dateMilliseconds));
+      return;
+    case 'data':
+      next_child.ele('data').raw(uint8ArrayToBase64(ops.bytesOf(next)));
+      return;
+    default: {
+      next_child = next_child.ele('dict');
+      // each value is read exactly once
+      const keys = ops.keysOf(next);
+      for (let i = 0; i < keys.length; i++) {
+        const val = ops.get(next, keys[i]);
+        const type = ops.typeOf(val);
+        if (type === 'undefined' || type === 'null') continue;
+        next_child.ele('key').txt(keys[i]);
+        walk_obj(val, next_child, ops, dateMilliseconds);
+      }
+    }
   }
 }

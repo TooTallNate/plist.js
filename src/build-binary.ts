@@ -1,5 +1,5 @@
 import type { PlistValue } from './parse.js';
-import { isArrayBuffer, isDate } from './is.js';
+import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
@@ -67,7 +67,7 @@ type ObjEntry =
  * Flatten a PlistValue into an object table, returning the list of entries.
  * The root object is always at index 0.
  */
-function flattenObjects(root: PlistValue): ObjEntry[] {
+function flattenObjects(root: unknown, ops: Readonly<BuildOperations>): ObjEntry[] {
 	const objects: ObjEntry[] = [];
 	// Map for deduplicating primitives (strings, numbers, booleans, null)
 	const primitiveMap = new Map<string, number>();
@@ -90,48 +90,54 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 		return idx;
 	}
 
-	function visit(val: PlistValue): number {
-		if (val === null || typeof val === 'boolean' || typeof val === 'number' || typeof val === 'bigint' || typeof val === 'string') {
-			return addPrimitive(val);
+	// The value is only inspected through `ops`
+	function visit(val: unknown): number {
+		const type = ops.typeOf(val);
+		if (type === 'null') return addPrimitive(null);
+		if (type === 'boolean' || type === 'number' || type === 'bigint' || type === 'string') {
+			return addPrimitive(ops.toPrimitive(val));
 		}
 
-		if (isDate(val)) {
+		// undefined, symbols and functions go down the dict path, as they
+		// always have (`keysOf` throws for undefined)
+		const kind = type === 'object' ? ops.kindOf(val) : 'dict';
+
+		if (kind === 'date') {
 			const idx = objects.length;
-			objects.push({ kind: 'date', time: val.getTime() });
+			objects.push({ kind: 'date', time: ops.timeOf(val) });
 			return idx;
 		}
 
 		// every ArrayBuffer view is <data>, as in build()
-		if (isArrayBuffer(val) || ArrayBuffer.isView(val)) {
+		if (kind === 'data') {
 			const idx = objects.length;
-			const data = ArrayBuffer.isView(val)
-				? new Uint8Array(val.buffer as ArrayBuffer, val.byteOffset, val.byteLength)
-				: new Uint8Array(val);
-			objects.push({ kind: 'data', data });
+			objects.push({ kind: 'data', data: ops.bytesOf(val) });
 			return idx;
 		}
 
-		if (Array.isArray(val)) {
+		if (kind === 'array') {
 			const idx = objects.length;
 			const childRefs: number[] = [];
 			objects.push({ kind: 'array', childRefs });
-			for (let i = 0, n = val.length; i < n; i++) childRefs.push(visit(val[i]));
+			for (let i = 0, n = ops.lengthOf(val); i < n; i++) childRefs.push(visit(ops.get(val, i)));
 			return idx;
 		}
 
-		// Own enumerable keys, each value read exactly once
-		const obj = val as { [key: string]: PlistValue };
-		const keys = Object.keys(obj);
-		const values: PlistValue[] = [];
-		for (let i = 0; i < keys.length; i++) values.push(obj[keys[i]]);
+		// each value is read exactly once
+		const keys = ops.keysOf(val);
+		const values: unknown[] = [];
+		for (let i = 0; i < keys.length; i++) values.push(ops.get(val, keys[i]));
 
 		if (keys.length === 1 && keys[0] === 'CF$UID') {
-			const value = values[0];
-			const uid = typeof value === 'bigint' ? Number(value) : value;
-			if (typeof uid === 'number' && Number.isInteger(uid) && uid >= 0 && uid <= 0xffffffff) {
-				const idx = objects.length;
-				objects.push({ kind: 'uid', uid });
-				return idx;
+			const valueType = ops.typeOf(values[0]);
+			if (valueType === 'number' || valueType === 'bigint') {
+				const value = ops.toPrimitive(values[0]);
+				const uid = typeof value === 'bigint' ? Number(value) : value;
+				if (typeof uid === 'number' && Number.isInteger(uid) && uid >= 0 && uid <= 0xffffffff) {
+					const idx = objects.length;
+					objects.push({ kind: 'uid', uid });
+					return idx;
+				}
 			}
 		}
 
@@ -140,7 +146,7 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 		const keyRefs: number[] = [];
 		const valueRefs: number[] = [];
 		objects.push({ kind: 'dict', keyRefs, valueRefs });
-		for (let i = 0; i < keys.length; i++) keyRefs.push(visit(keys[i]));
+		for (let i = 0; i < keys.length; i++) keyRefs.push(addPrimitive(keys[i]));
 		for (let i = 0; i < values.length; i++) valueRefs.push(visit(values[i]));
 		return idx;
 	}
@@ -280,11 +286,23 @@ function serializeObject(
 	throw new TypeError("Unexpected plist value");
 }
 
+export interface BuildBinaryOptions {
+	/**
+	 * Override how the input is inspected, e.g. to serialize without running
+	 * user code, or to serialize values from another JavaScript runtime
+	 * through handles. See `BuildOperations`.
+	 */
+	operations?: Partial<BuildOperations>;
+}
+
 /**
  * Serialize a PlistValue into binary plist format (bplist00).
  */
-export function buildBinary(value: PlistValue): Uint8Array {
-	const entries = flattenObjects(value);
+export function buildBinary(value: PlistValue, opts?: BuildBinaryOptions): Uint8Array;
+/** With `operations`, `value` can be any value the operations understand */
+export function buildBinary(value: unknown, opts: BuildBinaryOptions & { operations: Partial<BuildOperations> }): Uint8Array;
+export function buildBinary(value: unknown, opts?: BuildBinaryOptions): Uint8Array {
+	const entries = flattenObjects(value, mergeOperations(defaultBuildOperations, opts?.operations));
 	// CoreFoundation needs the object count itself to fit in a ref, so 256
 	// objects already need 2-byte refs. plistlib picks the size the same way.
 	const objectRefSize =
