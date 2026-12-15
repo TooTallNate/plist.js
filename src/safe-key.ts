@@ -16,3 +16,27 @@ export function assertSafeKey(key: unknown): asserts key is string {
     );
   }
 }
+
+const ObjectPrototype = Object.prototype;
+
+/**
+ * Create an own enumerable data property on a freshly parsed dict, like an
+ * object literal does. Plain assignment would run a setter inherited from a
+ * polluted `Object.prototype`, and throws for a key like `hasOwnProperty`
+ * when `Object.prototype` is frozen.
+ */
+export function defineValue(dict: { [key: string]: unknown }, key: string, value: unknown): void {
+  // Fast path: `dict` is a fresh `{}`, so plain assignment only differs when
+  // `Object.prototype` has `key`. The `in` check has no side effects.
+  if (!(key in ObjectPrototype)) {
+    dict[key] = value;
+    return;
+  }
+  Object.defineProperty(dict, key, {
+    __proto__: null,
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  } as PropertyDescriptor);
+}

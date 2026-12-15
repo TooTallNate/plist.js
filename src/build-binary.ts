@@ -47,14 +47,21 @@ function withSizeHeader(
 	return buf;
 }
 
-type ObjEntry = {
-	value: PlistValue;
-	childRefs?: number[];
-	keyRefs?: number[];
-	valueRefs?: number[];
-	/** Set when `value` is a one-key `{ "CF$UID": n }` dict, written as a binary UID */
-	uid?: number;
-};
+type Primitive = string | number | bigint | boolean | null;
+
+/**
+ * One object of the object table. Everything the serializer needs is
+ * recorded here while flattening, so the user's value is inspected (and each
+ * dict value read) exactly once.
+ */
+type ObjEntry =
+	| { kind: 'primitive'; value: Primitive }
+	| { kind: 'date'; time: number }
+	| { kind: 'data'; data: Uint8Array }
+	| { kind: 'array'; childRefs: number[] }
+	| { kind: 'dict'; keyRefs: number[]; valueRefs: number[] }
+	/** A one-key `{ "CF$UID": n }` dict, written as a binary UID */
+	| { kind: 'uid'; uid: number };
 
 /**
  * Flatten a PlistValue into an object table, returning the list of entries.
@@ -65,7 +72,7 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 	// Map for deduplicating primitives (strings, numbers, booleans, null)
 	const primitiveMap = new Map<string, number>();
 
-	function addPrimitive(val: PlistValue): number {
+	function addPrimitive(val: Primitive): number {
 		const key = typeof val === 'string'
 			? `s:${val}`
 			: typeof val === 'number'
@@ -74,20 +81,12 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 					? `b:${val}`
 					: typeof val === 'bigint'
 						? `bi:${val}`
-						: val === null
-							? 'null'
-							: null;
-		if (key !== null) {
-			const existing = primitiveMap.get(key);
-			if (existing !== undefined) return existing;
-			const idx = objects.length;
-			objects.push({ value: val });
-			primitiveMap.set(key, idx);
-			return idx;
-		}
-		// Non-deduplicable
+						: 'null';
+		const existing = primitiveMap.get(key);
+		if (existing !== undefined) return existing;
 		const idx = objects.length;
-		objects.push({ value: val });
+		objects.push({ kind: 'primitive', value: val });
+		primitiveMap.set(key, idx);
 		return idx;
 	}
 
@@ -98,48 +97,51 @@ function flattenObjects(root: PlistValue): ObjEntry[] {
 
 		if (isDate(val)) {
 			const idx = objects.length;
-			objects.push({ value: val });
+			objects.push({ kind: 'date', time: val.getTime() });
 			return idx;
 		}
 
 		// every ArrayBuffer view is <data>, as in build()
 		if (isArrayBuffer(val) || ArrayBuffer.isView(val)) {
 			const idx = objects.length;
-			const bytes = ArrayBuffer.isView(val)
+			const data = ArrayBuffer.isView(val)
 				? new Uint8Array(val.buffer as ArrayBuffer, val.byteOffset, val.byteLength)
 				: new Uint8Array(val);
-			objects.push({ value: bytes });
+			objects.push({ kind: 'data', data });
 			return idx;
 		}
 
 		if (Array.isArray(val)) {
 			const idx = objects.length;
-			objects.push({ value: val }); // placeholder
-			const childRefs = val.map((item) => visit(item));
-			objects[idx].childRefs = childRefs;
+			const childRefs: number[] = [];
+			objects.push({ kind: 'array', childRefs });
+			for (let i = 0, n = val.length; i < n; i++) childRefs.push(visit(val[i]));
 			return idx;
 		}
 
+		// Own enumerable keys, each value read exactly once
 		const obj = val as { [key: string]: PlistValue };
 		const keys = Object.keys(obj);
+		const values: PlistValue[] = [];
+		for (let i = 0; i < keys.length; i++) values.push(obj[keys[i]]);
 
 		if (keys.length === 1 && keys[0] === 'CF$UID') {
-			const value = obj['CF$UID'];
+			const value = values[0];
 			const uid = typeof value === 'bigint' ? Number(value) : value;
 			if (typeof uid === 'number' && Number.isInteger(uid) && uid >= 0 && uid <= 0xffffffff) {
 				const idx = objects.length;
-				objects.push({ value: val, uid });
+				objects.push({ kind: 'uid', uid });
 				return idx;
 			}
 		}
 
 		// Dict
 		const idx = objects.length;
-		objects.push({ value: val }); // placeholder
-		const keyRefs = keys.map((k) => visit(k));
-		const valRefs = keys.map((k) => visit(obj[k]));
-		objects[idx].keyRefs = keyRefs;
-		objects[idx].valueRefs = valRefs;
+		const keyRefs: number[] = [];
+		const valueRefs: number[] = [];
+		objects.push({ kind: 'dict', keyRefs, valueRefs });
+		for (let i = 0; i < keys.length; i++) keyRefs.push(visit(keys[i]));
+		for (let i = 0; i < values.length; i++) valueRefs.push(visit(values[i]));
 		return idx;
 	}
 
@@ -179,6 +181,56 @@ function serializeObject(
 	entry: ObjEntry,
 	refSize: number,
 ): Uint8Array {
+	if (entry.kind === 'date') {
+		const buf = new Uint8Array(9);
+		const v = new DataView(buf.buffer);
+		buf[0] = 0x33;
+		v.setFloat64(1, (entry.time - EPOCH_2001) / 1000);
+		return buf;
+	}
+
+	if (entry.kind === 'data') {
+		return withSizeHeader(0x4, entry.data.length, entry.data);
+	}
+
+	if (entry.kind === 'array') {
+		const refs = entry.childRefs;
+		const payload = new Uint8Array(refs.length * refSize);
+		const pv = new DataView(payload.buffer);
+		for (let i = 0; i < refs.length; i++) {
+			writeSizedInt(pv, i * refSize, refSize, refs[i]);
+		}
+		return withSizeHeader(0xa, refs.length, payload);
+	}
+
+	// UID (a one-key { "CF$UID": n } dict, range-checked in flattenObjects)
+	if (entry.kind === 'uid') {
+		const uid = entry.uid;
+		const size = uid <= 0xff ? 1 : uid <= 0xffff ? 2 : 4;
+		const buf = new Uint8Array(1 + size);
+		const v = new DataView(buf.buffer);
+		buf[0] = 0x80 | (size - 1);
+		if (size === 1) v.setUint8(1, uid);
+		else if (size === 2) v.setUint16(1, uid);
+		else v.setUint32(1, uid);
+		return buf;
+	}
+
+	if (entry.kind === 'dict') {
+		const keyRefs = entry.keyRefs;
+		const valueRefs = entry.valueRefs;
+		const n = keyRefs.length;
+		const payload = new Uint8Array(n * 2 * refSize);
+		const pv = new DataView(payload.buffer);
+		for (let i = 0; i < n; i++) {
+			writeSizedInt(pv, i * refSize, refSize, keyRefs[i]);
+		}
+		for (let i = 0; i < n; i++) {
+			writeSizedInt(pv, (n + i) * refSize, refSize, valueRefs[i]);
+		}
+		return withSizeHeader(0xd, n, payload);
+	}
+
 	const val = entry.value;
 
 	if (val === null) return new Uint8Array([0x00]);
@@ -225,55 +277,7 @@ function serializeObject(
 		return withSizeHeader(0x6, val.length, payload);
 	}
 
-	if (isDate(val)) {
-		const buf = new Uint8Array(9);
-		const v = new DataView(buf.buffer);
-		buf[0] = 0x33;
-		v.setFloat64(1, (val.getTime() - EPOCH_2001) / 1000);
-		return buf;
-	}
-
-	// data was copied into a local Uint8Array in flattenObjects()
-	if (val instanceof Uint8Array) {
-		return withSizeHeader(0x4, val.length, val);
-	}
-
-	if (Array.isArray(val)) {
-		const refs = entry.childRefs!;
-		const payload = new Uint8Array(refs.length * refSize);
-		const pv = new DataView(payload.buffer);
-		for (let i = 0; i < refs.length; i++) {
-			writeSizedInt(pv, i * refSize, refSize, refs[i]);
-		}
-		return withSizeHeader(0xa, refs.length, payload);
-	}
-
-	// UID (a one-key { "CF$UID": n } dict, range-checked in flattenObjects)
-	if (entry.uid !== undefined) {
-		const uid = entry.uid;
-		const size = uid <= 0xff ? 1 : uid <= 0xffff ? 2 : 4;
-		const buf = new Uint8Array(1 + size);
-		const v = new DataView(buf.buffer);
-		buf[0] = 0x80 | (size - 1);
-		if (size === 1) v.setUint8(1, uid);
-		else if (size === 2) v.setUint16(1, uid);
-		else v.setUint32(1, uid);
-		return buf;
-	}
-
-	// Dict
-	const keyRefs = entry.keyRefs!;
-	const valueRefs = entry.valueRefs!;
-	const n = keyRefs.length;
-	const payload = new Uint8Array(n * 2 * refSize);
-	const pv = new DataView(payload.buffer);
-	for (let i = 0; i < n; i++) {
-		writeSizedInt(pv, i * refSize, refSize, keyRefs[i]);
-	}
-	for (let i = 0; i < n; i++) {
-		writeSizedInt(pv, (n + i) * refSize, refSize, valueRefs[i]);
-	}
-	return withSizeHeader(0xd, n, payload);
+	throw new TypeError("Unexpected plist value");
 }
 
 /**

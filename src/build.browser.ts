@@ -63,7 +63,7 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
       return;
     } else if (Array.isArray(value)) {
       emit(depth, '<array>');
-      for (let i = 0; i < value.length; i++) {
+      for (let i = 0, n = value.length; i < n; i++) {
         walk(value[i], depth + 1);
       }
       emit(depth, '</array>');
@@ -77,13 +77,13 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
       emit(depth, '<data>' + uint8ArrayToBase64(bytes) + '</data>');
     } else if (typeof value === 'object' && value !== null && !isDate(value)) {
       emit(depth, '<dict>');
-      for (const prop in value as Record<string, unknown>) {
-        if (Object.hasOwn(value as Record<string, unknown>, prop)) {
-          const val = (value as Record<string, unknown>)[prop];
-          if (val === undefined || val === null) continue;
-          emit(depth + 1, '<key>' + escapeXml(prop, invalidCharReplacement) + '</key>');
-          walk(val, depth + 1);
-        }
+      // Own enumerable keys, each value read exactly once
+      const keys = Object.keys(value);
+      for (let i = 0; i < keys.length; i++) {
+        const val = (value as Record<string, unknown>)[keys[i]];
+        if (val === undefined || val === null) continue;
+        emit(depth + 1, '<key>' + escapeXml(keys[i], invalidCharReplacement) + '</key>');
+        walk(val, depth + 1);
       }
       emit(depth, '</dict>');
     } else if (typeof value === 'number') {

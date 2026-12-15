@@ -86,7 +86,7 @@ function walk_obj(
     return;
   } else if (Array.isArray(next)) {
     next_child = next_child.ele('array');
-    for (let i = 0; i < next.length; i++) {
+    for (let i = 0, n = next.length; i < n; i++) {
       walk_obj(next[i], next_child, dateMilliseconds);
     }
   } else if (isArrayBuffer(next)) {
@@ -100,13 +100,13 @@ function walk_obj(
     next_child.ele('data').raw(uint8ArrayToBase64(bytes));
   } else if (typeof next === 'object' && next !== null && !isDate(next)) {
     next_child = next_child.ele('dict');
-    for (const prop in next as Record<string, unknown>) {
-      if (Object.hasOwn(next as Record<string, unknown>, prop)) {
-        const val = (next as Record<string, unknown>)[prop];
-        if (val === undefined || val === null) continue;
-        next_child.ele('key').txt(prop);
-        walk_obj(val, next_child, dateMilliseconds);
-      }
+    // Own enumerable keys, each value read exactly once
+    const keys = Object.keys(next);
+    for (let i = 0; i < keys.length; i++) {
+      const val = (next as Record<string, unknown>)[keys[i]];
+      if (val === undefined || val === null) continue;
+      next_child.ele('key').txt(keys[i]);
+      walk_obj(val, next_child, dateMilliseconds);
     }
   } else if (typeof next === 'number') {
     const tag_type =
