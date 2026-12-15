@@ -129,6 +129,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue {
       const value = parseObjectUncached(objOffset);
       // Date and data objects are mutable and cheap to recreate, so don't
       // share instances between references to avoid surprising aliasing
+      // (values are created here, in this realm, so instanceof is reliable)
       if (!(value instanceof Date) && !(value instanceof Uint8Array)) {
         cache.set(objOffset, value);
       }

@@ -1,5 +1,6 @@
 import { parseBinary } from './parse-binary.js';
 import { parseOpenStep } from './parse-openstep.js';
+import { isArrayBuffer, isUint8Array } from './is.js';
 import { parseXmlDate } from './xml-date.js';
 import { parseXmlReal } from './xml-real.js';
 import { parseXmlInteger } from './xml-integer.js';
@@ -120,10 +121,10 @@ export function parse(
 ): PlistValue {
   const bigint = opts?.bigint !== false;
   // Handle binary plist input
-  if (xml instanceof ArrayBuffer) {
+  if (isArrayBuffer(xml)) {
     return parseBinary(new Uint8Array(xml), { bigint });
   }
-  if (xml instanceof Uint8Array) {
+  if (isUint8Array(xml)) {
     return parseBinary(xml, { bigint });
   }
   if (typeof xml === 'string' && xml.startsWith('bplist')) {
