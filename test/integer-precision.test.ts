@@ -2,7 +2,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import * as node from '../src/index.js';
 import * as browser from '../src/index.browser.js';
-import type { PlistValue, PlistValueWithBigInt } from '../src/index.js';
+import type { PlistValue, PlistValueWithBigInt, PlistValueWithoutBigInt } from '../src/index.js';
 
 const wide = [
   Number.MIN_SAFE_INTEGER,
@@ -21,9 +21,10 @@ describe.each([
   beforeEach(() => vi.stubGlobal('DOMParser', DOMParser));
   afterEach(() => vi.unstubAllGlobals());
 
-  describe('with { bigint: true }', () => {
-    const opts = { bigint: true } as const;
-
+  describe.each([
+    ['by default', undefined],
+    ['with { bigint: true }', { bigint: true }],
+  ] as const)('%s', (_, opts) => {
     it('preserves signed and unsigned integers across binary and XML round trips', () => {
       const binary = buildBinary(wide);
       const decoded = parseBinary(binary, opts);
@@ -72,16 +73,19 @@ describe.each([
     });
   });
 
-  describe('by default', () => {
-    it('still returns numbers, as before', () => {
+  describe('with { bigint: false }', () => {
+    const opts = { bigint: false } as const;
+
+    it('returns numbers, as in v5', () => {
       const binary = buildBinary(wide);
-      const decoded = parseBinary(binary) as unknown[];
+      const decoded = parseBinary(binary, opts) as unknown[];
       for (const v of decoded) expect(typeof v).toBe('number');
       expect(decoded[6]).toBe(2 ** 64);
-      expect(parse('<plist><integer>12345678901234567890</integer></plist>')).toBe(
+      expect(parse(binary, opts)).toEqual(decoded);
+      expect(parse('<plist><integer>12345678901234567890</integer></plist>', opts)).toBe(
         12345678901234567890,
       );
-      expect(parse(`<plist><integer>${'9'.repeat(400)}</integer></plist>`)).toBe(
+      expect(parse(`<plist><integer>${'9'.repeat(400)}</integer></plist>`, opts)).toBe(
         parseInt('9'.repeat(400), 10),
       );
     });
@@ -90,9 +94,11 @@ describe.each([
   // Compile-time checks: the arrow functions never run
   it('types the result by the bigint option', () => {
     expectTypeOf(() => parse('')).returns.toEqualTypeOf<PlistValue>();
-    expectTypeOf(() => parse('', { bigint: false })).returns.toEqualTypeOf<PlistValue>();
-    expectTypeOf(() => parse('', { bigint: true })).returns.toEqualTypeOf<PlistValueWithBigInt>();
+    expectTypeOf(() => parse('', { bigint: true })).returns.toEqualTypeOf<PlistValue>();
+    expectTypeOf(() => parse('', { bigint: false })).returns.toEqualTypeOf<PlistValueWithoutBigInt>();
     expectTypeOf(() => parseBinary(new Uint8Array())).returns.toEqualTypeOf<PlistValue>();
-    expectTypeOf(() => parseBinary(new Uint8Array(), { bigint: true })).returns.toEqualTypeOf<PlistValueWithBigInt>();
+    expectTypeOf(() => parseBinary(new Uint8Array(), { bigint: false })).returns.toEqualTypeOf<PlistValueWithoutBigInt>();
+    expectTypeOf<PlistValueWithBigInt>().toEqualTypeOf<PlistValue>();
+    expectTypeOf<bigint>().toMatchTypeOf<PlistValue>();
   });
 });

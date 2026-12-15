@@ -1,4 +1,4 @@
-import type { PlistValueWithBigInt } from './parse.browser.js';
+import type { PlistValue } from './parse.browser.js';
 import { formatXmlDate, isDate } from './xml-date.js';
 
 /**
@@ -40,7 +40,7 @@ const INVALID_XML_CHARS =
  * @param opts - optional options object
  * @returns converted plist XML string
  */
-export function build(obj: PlistValueWithBigInt, opts?: BuildOptions): string {
+export function build(obj: PlistValue, opts?: BuildOptions): string {
   const pretty = !opts || opts.pretty !== false;
   const indent = opts?.indent ?? '  ';
   const newline = opts?.newline ?? '\n';

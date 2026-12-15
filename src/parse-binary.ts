@@ -1,7 +1,7 @@
-import type { ParseOptions, PlistValue, PlistValueWithBigInt } from './parse.js';
+import type { ParseOptions, PlistValue, PlistValueWithoutBigInt } from './parse.js';
 import { assertSafeKey } from './safe-key.js';
 
-// With `bigint`, integers that don't fit a safe `number` stay exact
+// With `bigint` (the default), integers that don't fit a safe `number` stay exact
 function asSafeNumber(value: bigint, bigint: boolean): number | bigint {
   const number = Number(value);
   return bigint && !Number.isSafeInteger(number) ? value : number;
@@ -28,20 +28,17 @@ function readSizedInt(view: DataView, offset: number, size: number): number {
 /**
  * Parse a binary plist (bplist00 format) into a PlistValue.
  *
- * Pass `{ bigint: true }` to get integers outside the safe integer range as
- * an exact `bigint` instead of a rounded `number`.
+ * Integers outside the safe integer range are returned as an exact `bigint`.
+ * Pass `{ bigint: false }` to get every integer as a (possibly rounded)
+ * `number`, as in v5.
  */
 export function parseBinary(
   data: Uint8Array,
-  opts: ParseOptions & { bigint: true },
-): PlistValueWithBigInt;
-export function parseBinary(
-  data: Uint8Array,
-  opts?: ParseOptions & { bigint?: false },
-): PlistValue;
-export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWithBigInt;
-export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWithBigInt {
-  const bigint = opts?.bigint === true;
+  opts: ParseOptions & { bigint: false },
+): PlistValueWithoutBigInt;
+export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue;
+export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValue {
+  const bigint = opts?.bigint !== false;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const len = data.byteLength;
 
@@ -90,7 +87,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWi
   // input to expand exponentially. The cache is keyed by byte offset rather
   // than object index, since several offset table entries may point at the
   // same offset. `inProgress` detects reference cycles.
-  const cache = new Map<number, PlistValueWithBigInt>();
+  const cache = new Map<number, PlistValue>();
   const inProgress = new Set<number>();
 
   // Objects at distinct offsets can still overlap one another's bytes, so a
@@ -120,7 +117,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWi
     return ref;
   }
 
-  function parseObject(index: number): PlistValueWithBigInt {
+  function parseObject(index: number): PlistValue {
     const objOffset = offsets[index];
     const cached = cache.get(objOffset);
     if (cached !== undefined) return cached;
@@ -141,7 +138,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWi
     }
   }
 
-  function parseObjectUncached(objOffset: number): PlistValueWithBigInt {
+  function parseObjectUncached(objOffset: number): PlistValue {
     let offset = objOffset;
     const marker = view.getUint8(offset);
     const type = marker >> 4;
@@ -235,7 +232,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWi
 
       case 0xa: { // array
         claim(offset, size * objectRefSize);
-        const arr: PlistValueWithBigInt[] = [];
+        const arr: PlistValue[] = [];
         for (let i = 0; i < size; i++) {
           const ref = readRef(offset + i * objectRefSize);
           arr.push(parseObject(ref));
@@ -245,7 +242,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): PlistValueWi
 
       case 0xd: { // dict
         claim(offset, size * 2 * objectRefSize);
-        const dict: { [key: string]: PlistValueWithBigInt } = {};
+        const dict: { [key: string]: PlistValue } = {};
         for (let i = 0; i < size; i++) {
           const keyRef = readRef(offset + i * objectRefSize);
           const valRef = readRef(offset + (size + i) * objectRefSize);

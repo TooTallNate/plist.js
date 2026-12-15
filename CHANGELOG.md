@@ -1,5 +1,13 @@
 # plist
 
+## 5.2.2
+
+### Patch Changes
+
+- 2715db2: Write a single-key `{ "CF$UID": n }` dictionary as a binary UID in `buildBinary()`, the way `plutil -convert binary1` does. This is how XML plists (such as `NSKeyedArchiver` archives) store UIDs, so `buildBinary(parse(xml))` now produces a valid keyed archive. Only integers from 0 to `UINT32_MAX` are converted. Other `CF$UID` values, and dictionaries with more keys, are still written as dictionaries.
+- 0ad32d6: Write a `{ UID: n }` object (what `parseBinary()` returns for a binary UID) as a one-key `CF$UID` dictionary in `build()`, the way CoreFoundation writes UIDs to XML. Converting a binary `NSKeyedArchiver` archive to XML now produces a file that `plutil` reads back with real UIDs. Only integers from 0 to `UINT32_MAX` are converted; anything else is still written as a plain dictionary.
+- 0ad32d6: `build()` now recognizes a `Date` from another realm (an iframe or `vm` context) and writes it as a `<date>` instead of an empty `<dict>`.
+
 ## 5.2.1
 
 ### Patch Changes

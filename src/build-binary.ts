@@ -1,4 +1,4 @@
-import type { PlistValueWithBigInt } from './parse.js';
+import type { PlistValue } from './parse.js';
 
 const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
@@ -47,7 +47,7 @@ function withSizeHeader(
 }
 
 type ObjEntry = {
-	value: PlistValueWithBigInt;
+	value: PlistValue;
 	childRefs?: number[];
 	keyRefs?: number[];
 	valueRefs?: number[];
@@ -56,15 +56,15 @@ type ObjEntry = {
 };
 
 /**
- * Flatten a PlistValueWithBigInt into an object table, returning the list of entries.
+ * Flatten a PlistValue into an object table, returning the list of entries.
  * The root object is always at index 0.
  */
-function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
+function flattenObjects(root: PlistValue): ObjEntry[] {
 	const objects: ObjEntry[] = [];
 	// Map for deduplicating primitives (strings, numbers, booleans, null)
 	const primitiveMap = new Map<string, number>();
 
-	function addPrimitive(val: PlistValueWithBigInt): number {
+	function addPrimitive(val: PlistValue): number {
 		const key = typeof val === 'string'
 			? `s:${val}`
 			: typeof val === 'number'
@@ -90,7 +90,7 @@ function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
 		return idx;
 	}
 
-	function visit(val: PlistValueWithBigInt): number {
+	function visit(val: PlistValue): number {
 		if (val === null || typeof val === 'boolean' || typeof val === 'number' || typeof val === 'bigint' || typeof val === 'string') {
 			return addPrimitive(val);
 		}
@@ -119,7 +119,7 @@ function flattenObjects(root: PlistValueWithBigInt): ObjEntry[] {
 			return idx;
 		}
 
-		const obj = val as { [key: string]: PlistValueWithBigInt };
+		const obj = val as { [key: string]: PlistValue };
 		const keys = Object.keys(obj);
 
 		if (keys.length === 1 && keys[0] === 'CF$UID') {
@@ -275,9 +275,9 @@ function serializeObject(
 }
 
 /**
- * Serialize a PlistValueWithBigInt into binary plist format (bplist00).
+ * Serialize a PlistValue into binary plist format (bplist00).
  */
-export function buildBinary(value: PlistValueWithBigInt): Uint8Array {
+export function buildBinary(value: PlistValue): Uint8Array {
 	const entries = flattenObjects(value);
 	// CoreFoundation needs the object count itself to fit in a ref, so 256
 	// objects already need 2-byte refs. plistlib picks the size the same way.
