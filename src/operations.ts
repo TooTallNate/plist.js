@@ -1,4 +1,5 @@
 import { isArrayBuffer, isDate, isUint8Array } from './is.js';
+import { defineValue } from './safe-key.js';
 
 /**
  * The operations `build()`, the browser `build()` and `buildBinary()` use to
@@ -115,3 +116,61 @@ export function mergeOperations<T extends object>(defaults: Readonly<T>, overrid
   }
   return merged;
 }
+
+/**
+ * The operations `parse()`, `parseBinary()` and `parseOpenStep()` use to
+ * create the values they return. Every value a parser creates goes through
+ * this interface, and parsers never inspect the values they create; they
+ * only pass them back into other operations. All validation happens on the
+ * input, before an operation is called.
+ *
+ * Pass overrides as the `operations` option. Omitted members fall back to
+ * `defaultParseOperations`, the native behavior. Use cases:
+ *
+ * - **Cross-realm parsing:** create values with the intrinsics of another
+ *   realm (a `node:vm` context), so `instanceof` works inside it.
+ * - **Foreign-runtime parsing:** create values inside another JavaScript
+ *   runtime (a WASM-hosted engine, a remote process) and return opaque
+ *   handles to them.
+ *
+ * Containers are created empty and then populated, in document order.
+ */
+export interface ParseOperations {
+  /** Creates a string, number, bigint, boolean or `null` value. Default: the primitive itself. */
+  fromPrimitive(value: string | number | bigint | boolean | null): any;
+  /** Creates a `Date` from a time value in ms since the epoch. Default: `new Date(time)`. */
+  createDate(time: number): any;
+  /**
+   * Creates a data value from bytes. Default: `bytes` itself. For a binary
+   * plist, `bytes` is a view onto the input, not a copy.
+   */
+  createData(bytes: Uint8Array): any;
+  /** Creates an empty array. Default: `[]`. */
+  createArray(): any;
+  /** Creates an empty dict. Default: `{}`. */
+  createDict(): any;
+  /**
+   * Adds an element to an array (`key` is the next index, starting at 0) or
+   * a property to a dict (`key` is a string, never `__proto__`). A dict key
+   * may repeat when the plist has duplicate keys, and the last value wins.
+   * The default creates own data properties, so a setter on a polluted
+   * `Object.prototype` never runs.
+   */
+  set(target: any, key: string | number, value: any): void;
+}
+
+/**
+ * The native implementation of `ParseOperations`, used for every member that
+ * isn't overridden. The object is frozen, since all parses share it.
+ */
+export const defaultParseOperations: Readonly<ParseOperations> = Object.freeze({
+  fromPrimitive: (value: string | number | bigint | boolean | null) => value,
+  createDate: (time: number) => new Date(time),
+  createData: (bytes: Uint8Array) => bytes,
+  createArray: (): unknown[] => [],
+  createDict: (): Record<string, unknown> => ({}),
+  set: (target: Record<string, unknown> & unknown[], key: string | number, value: unknown) => {
+    if (typeof key === 'number') target[key] = value;
+    else defineValue(target, key, value);
+  },
+} satisfies ParseOperations);

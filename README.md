@@ -175,7 +175,8 @@ Parse a plist. Format is auto-detected.
 
 - **input**: `string | Uint8Array | ArrayBuffer`
 - **opts.bigint**: `boolean` (default: `true`) — return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER` as an exact `bigint`. Safe integers are always `number`. XML `<integer>` values outside the 64-bit range (`-2^63`..`2^64 - 1`) throw, like CoreFoundation. Pass `false` to get every integer as a (possibly rounded) `number`, as in v5.
-- **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`)
+- **opts.operations**: `Partial<ParseOperations>` — override how values are created. See [Parse operations](#parse-operations).
+- **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`, `unknown` with `operations`)
 
 ### `parseBinary(data, opts?)`
 
@@ -183,14 +184,49 @@ Parse a binary plist (bplist00).
 
 - **data**: `Uint8Array`
 - **opts.bigint**: `boolean` (default: `true`) — same as for `parse()`
-- **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`)
+- **opts.operations**: `Partial<ParseOperations>` — same as for `parse()`
+- **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`, `unknown` with `operations`)
 
-### `parseOpenStep(input)`
+### `parseOpenStep(input, opts?)`
 
 Parse an OpenStep/ASCII plist.
 
 - **input**: `string`
-- **returns**: `PlistValueWithoutBigInt` (OpenStep plists have no integer type)
+- **opts.operations**: `Partial<ParseOperations>` — same as for `parse()`
+- **returns**: `PlistValueWithoutBigInt` (OpenStep plists have no integer type; `unknown` with `operations`)
+
+### Parse operations
+
+The parsers create every value they return through a `ParseOperations` object, and never inspect the values they create. All validation happens on the input first. Pass `opts.operations` to override any of its members; the rest fall back to `defaultParseOperations`. Use this to:
+
+- **create values in another realm:** use the intrinsics of a `node:vm` context or iframe, so `instanceof` works there
+- **create values in another JavaScript runtime:** return handles to values in a WASM-hosted engine or a remote process
+
+| Operation | Default |
+| --- | --- |
+| `fromPrimitive(value)` | `value` (a string, number, bigint, boolean or `null`) |
+| `createDate(time)` | `new Date(time)` |
+| `createData(bytes)` | `bytes` (for a binary plist, a view onto the input) |
+| `createArray()` | `[]` |
+| `createDict()` | `{}` |
+| `set(target, key, value)` | adds an array element (`key` is the next index) or an own dict property (`key` is a string, never `__proto__`) |
+
+Containers are created empty and then populated in document order. A dict key can repeat if the plist has duplicate keys; the last value wins.
+
+```ts
+import { runInNewContext } from 'node:vm';
+import { parse } from 'plist';
+
+// Create the values inside a vm context
+const value = parse(xml, {
+  operations: runInNewContext(`({
+    createDate: (time) => new Date(time),
+    createData: (bytes) => Uint8Array.from(bytes),
+    createArray: () => [],
+    createDict: () => ({}),
+  })`),
+});
+```
 
 ### `build(obj, opts?)`
 

@@ -1,13 +1,14 @@
-export function parseXmlDate(text: string): Date {
+/** Parse the text of an XML plist `<date>` into a time value (ms since the epoch) */
+export function parseXmlDate(text: string): number {
   const value = text.trim();
   const timestamp = /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
   if (!timestamp.test(value)) throw new Error('Invalid plist date');
 
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) {
     throw new Error('Invalid plist date');
   }
-  return date;
+  return time;
 }
 
 /**
