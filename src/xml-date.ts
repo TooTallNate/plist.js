@@ -25,3 +25,11 @@ export function formatXmlDate(date: Date, keepMilliseconds = false): string {
   if (!keepMilliseconds) time = Math.floor(time / 1000) * 1000;
   return new Date(time).toISOString().replace(/\.000Z$/, 'Z');
 }
+
+/**
+ * Whether `value` is a `Date`. Unlike `instanceof Date`, this also matches a
+ * `Date` from another realm (an iframe, a `vm` context, a worker).
+ */
+export function isDate(value: unknown): value is Date {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
