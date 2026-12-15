@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { build, parse, buildBinary, parseBinary } from '../src/index.js';
 import { build as buildBrowser } from '../src/index.browser.js';
@@ -319,6 +320,25 @@ describe('UID', () => {
       const xml = fn(parseBinary(binary));
       expect(parse(xml)).toEqual({ $top: { root: { CF$UID: 1 } }, $objects: ['$null', 'x'] });
       expect(buildBinary(parse(xml))).toEqual(binary);
+    });
+  }
+});
+
+describe('cross-realm Date', () => {
+  // A Date from another realm (vm context, iframe) fails `instanceof Date`,
+  // but must still be written as a <date>, not an empty <dict>.
+  const builders = [
+    ['build()', build],
+    ['browser build()', buildBrowser],
+  ] as const;
+
+  for (const [name, fn] of builders) {
+    it(`${name} writes a Date from another realm as <date>`, () => {
+      const date = runInNewContext('new Date(Date.UTC(2020, 0, 2, 3, 4, 5))');
+      expect(date instanceof Date).toBe(false);
+      expect(fn({ d: date }, { pretty: false, headless: true })).toBe(
+        '<plist version="1.0"><dict><key>d</key><date>2020-01-02T03:04:05Z</date></dict></plist>',
+      );
     });
   }
 });

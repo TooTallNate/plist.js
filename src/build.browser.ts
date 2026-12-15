@@ -1,5 +1,5 @@
 import type { PlistValueWithBigInt } from './parse.browser.js';
-import { formatXmlDate } from './xml-date.js';
+import { formatXmlDate, isDate } from './xml-date.js';
 import { plistUid } from './uid.js';
 
 /**
@@ -75,18 +75,16 @@ export function build(obj: PlistValueWithBigInt, opts?: BuildOptions): string {
           ? value
           : new Uint8Array(value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
       emit(depth, '<data>' + uint8ArrayToBase64(bytes) + '</data>');
-    } else if (
-      typeof value === 'object' &&
-      value !== null &&
-      !(value instanceof Date) &&
-      plistUid(value) !== undefined
-    ) {
-      // A UID is written as a one-key CF$UID dict, as CoreFoundation does
-      emit(depth, '<dict>');
-      emit(depth + 1, '<key>CF$UID</key>');
-      emit(depth + 1, '<integer>' + plistUid(value) + '</integer>');
-      emit(depth, '</dict>');
-    } else if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
+    } else if (typeof value === 'object' && value !== null && !isDate(value)) {
+      const uid = plistUid(value);
+      if (uid !== undefined) {
+        // A UID is written as a one-key CF$UID dict, as CoreFoundation does
+        emit(depth, '<dict>');
+        emit(depth + 1, '<key>CF$UID</key>');
+        emit(depth + 1, '<integer>' + uid + '</integer>');
+        emit(depth, '</dict>');
+        return;
+      }
       emit(depth, '<dict>');
       for (const prop in value as Record<string, unknown>) {
         if (Object.hasOwn(value as Record<string, unknown>, prop)) {
@@ -103,7 +101,7 @@ export function build(obj: PlistValueWithBigInt, opts?: BuildOptions): string {
       emit(depth, '<' + tag + '>' + value.toString() + '</' + tag + '>');
     } else if (typeof value === 'bigint') {
       emit(depth, '<integer>' + value.toString() + '</integer>');
-    } else if (value instanceof Date) {
+    } else if (isDate(value)) {
       emit(depth, '<date>' + formatXmlDate(value, dateMilliseconds) + '</date>');
     } else if (typeof value === 'boolean') {
       emit(depth, value ? '<true/>' : '<false/>');
