@@ -11,7 +11,7 @@ export function parseXmlDate(text: string): Date {
 }
 
 /**
- * Format a `Date` for an XML plist `<date>` element.
+ * Format the time value of a `Date` for an XML plist `<date>` element.
  *
  * Apple's XML date format is `YYYY-MM-DDTHH:MM:SSZ` with no fractional
  * seconds: `plutil`, CoreFoundation and Python's `plistlib` refuse to read a
@@ -20,8 +20,7 @@ export function parseXmlDate(text: string): Date {
  * `keepMilliseconds` to write the milliseconds anyway (only this library
  * and other lenient parsers can read those).
  */
-export function formatXmlDate(date: Date, keepMilliseconds = false): string {
-  let time = date.getTime();
+export function formatXmlDate(time: number, keepMilliseconds = false): string {
   if (!keepMilliseconds) time = Math.floor(time / 1000) * 1000;
   return new Date(time).toISOString().replace(/\.000Z$/, 'Z');
 }

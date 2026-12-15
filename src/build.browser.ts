@@ -1,6 +1,6 @@
 import type { PlistValue } from './parse.browser.js';
 import { formatXmlDate } from './xml-date.js';
-import { isArrayBuffer, isDate, isUint8Array } from './is.js';
+import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 /**
  * Encode a Uint8Array into a base64 string.
@@ -25,6 +25,12 @@ export interface BuildOptions {
    * default they are rounded down to the whole second.
    */
   dateMilliseconds?: boolean;
+  /**
+   * Override how the input is inspected, e.g. to serialize without running
+   * user code, or to serialize values from another JavaScript runtime
+   * through handles. See `BuildOperations`.
+   */
+  operations?: Partial<BuildOperations>;
   [key: string]: unknown;
 }
 
@@ -41,12 +47,16 @@ const INVALID_XML_CHARS =
  * @param opts - optional options object
  * @returns converted plist XML string
  */
-export function build(obj: PlistValue, opts?: BuildOptions): string {
+export function build(obj: PlistValue, opts?: BuildOptions): string;
+/** With `operations`, `obj` can be any value the operations understand */
+export function build(obj: unknown, opts: BuildOptions & { operations: Partial<BuildOperations> }): string;
+export function build(obj: unknown, opts?: BuildOptions): string {
   const pretty = !opts || opts.pretty !== false;
   const indent = opts?.indent ?? '  ';
   const newline = opts?.newline ?? '\n';
   const invalidCharReplacement = opts?.invalidCharReplacement;
   const dateMilliseconds = opts?.dateMilliseconds === true;
+  const ops = mergeOperations(defaultBuildOperations, opts?.operations);
 
   const lines: string[] = [];
 
@@ -58,47 +68,61 @@ export function build(obj: PlistValue, opts?: BuildOptions): string {
     }
   }
 
+  // The value is only inspected through `ops`
   function walk(value: unknown, depth: number): void {
-    if (typeof value === 'undefined') {
-      return;
-    } else if (Array.isArray(value)) {
-      emit(depth, '<array>');
-      for (let i = 0, n = value.length; i < n; i++) {
-        walk(value[i], depth + 1);
+    switch (ops.typeOf(value)) {
+      case 'number': {
+        const n = ops.toPrimitive(value) as number;
+        const tag = Number.isInteger(n) && Math.abs(n) < 1e21 ? 'integer' : 'real';
+        emit(depth, '<' + tag + '>' + String(n) + '</' + tag + '>');
+        return;
       }
-      emit(depth, '</array>');
-    } else if (isArrayBuffer(value)) {
-      emit(depth, '<data>' + uint8ArrayToBase64(new Uint8Array(value)) + '</data>');
-    } else if (ArrayBuffer.isView(value)) {
-      const bytes =
-        isUint8Array(value)
-          ? value
-          : new Uint8Array(value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
-      emit(depth, '<data>' + uint8ArrayToBase64(bytes) + '</data>');
-    } else if (typeof value === 'object' && value !== null && !isDate(value)) {
-      emit(depth, '<dict>');
-      // Own enumerable keys, each value read exactly once
-      const keys = Object.keys(value);
-      for (let i = 0; i < keys.length; i++) {
-        const val = (value as Record<string, unknown>)[keys[i]];
-        if (val === undefined || val === null) continue;
-        emit(depth + 1, '<key>' + escapeXml(keys[i], invalidCharReplacement) + '</key>');
-        walk(val, depth + 1);
+      case 'bigint':
+        emit(depth, '<integer>' + String(ops.toPrimitive(value)) + '</integer>');
+        return;
+      case 'boolean':
+        emit(depth, ops.toPrimitive(value) ? '<true/>' : '<false/>');
+        return;
+      case 'string': {
+        const escaped = escapeXml(ops.toPrimitive(value) as string, invalidCharReplacement);
+        emit(depth, escaped ? '<string>' + escaped + '</string>' : '<string/>');
+        return;
       }
-      emit(depth, '</dict>');
-    } else if (typeof value === 'number') {
-      const tag =
-        Number.isInteger(value) && Math.abs(value) < 1e21 ? 'integer' : 'real';
-      emit(depth, '<' + tag + '>' + value.toString() + '</' + tag + '>');
-    } else if (typeof value === 'bigint') {
-      emit(depth, '<integer>' + value.toString() + '</integer>');
-    } else if (isDate(value)) {
-      emit(depth, '<date>' + formatXmlDate(value, dateMilliseconds) + '</date>');
-    } else if (typeof value === 'boolean') {
-      emit(depth, value ? '<true/>' : '<false/>');
-    } else if (typeof value === 'string') {
-      const escaped = escapeXml(value, invalidCharReplacement);
-      emit(depth, escaped ? '<string>' + escaped + '</string>' : '<string/>');
+      case 'object':
+        break;
+      default:
+        // undefined, null, symbols and functions are skipped
+        return;
+    }
+
+    switch (ops.kindOf(value)) {
+      case 'array': {
+        emit(depth, '<array>');
+        for (let i = 0, n = ops.lengthOf(value); i < n; i++) {
+          walk(ops.get(value, i), depth + 1);
+        }
+        emit(depth, '</array>');
+        return;
+      }
+      case 'date':
+        emit(depth, '<date>' + formatXmlDate(ops.timeOf(value), dateMilliseconds) + '</date>');
+        return;
+      case 'data':
+        emit(depth, '<data>' + uint8ArrayToBase64(ops.bytesOf(value)) + '</data>');
+        return;
+      default: {
+        emit(depth, '<dict>');
+        // each value is read exactly once
+        const keys = ops.keysOf(value);
+        for (let i = 0; i < keys.length; i++) {
+          const val = ops.get(value, keys[i]);
+          const type = ops.typeOf(val);
+          if (type === 'undefined' || type === 'null') continue;
+          emit(depth + 1, '<key>' + escapeXml(keys[i], invalidCharReplacement) + '</key>');
+          walk(val, depth + 1);
+        }
+        emit(depth, '</dict>');
+      }
     }
   }
 
