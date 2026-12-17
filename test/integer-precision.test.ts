@@ -54,6 +54,19 @@ describe.each([
         .toBe(2n ** 64n - 1n);
     });
 
+    it('parses hexadecimal XML integers like CoreFoundation', () => {
+      expect(parse('<plist><integer>0x1F</integer></plist>', opts)).toBe(31);
+      expect(parse('<plist><integer>0X0000001f</integer></plist>', opts)).toBe(31);
+      expect(parse('<plist><integer>-0x10</integer></plist>', opts)).toBe(-16);
+      expect(parse('<plist><integer>0xFFFFFFFFFFFFFFFF</integer></plist>', opts)).toBe(
+        2n ** 64n - 1n,
+      );
+      expect(() => parse('<plist><integer>0x10000000000000000</integer></plist>', opts))
+        .toThrow(/outside the 64-bit range/);
+      expect(() => parse('<plist><integer>-0x8000000000000001</integer></plist>', opts))
+        .toThrow(/outside the 64-bit range/);
+    });
+
     it('rejects XML integers outside the 64-bit range like CoreFoundation', () => {
       expect(() => parse('<plist><integer>18446744073709551616</integer></plist>', opts))
         .toThrow(/outside the 64-bit range/);
@@ -88,6 +101,7 @@ describe.each([
       expect(parse(`<plist><integer>${'9'.repeat(400)}</integer></plist>`, opts)).toBe(
         parseInt('9'.repeat(400), 10),
       );
+      expect(parse('<plist><integer>-0x1F</integer></plist>', opts)).toBe(-31);
     });
   });
 
