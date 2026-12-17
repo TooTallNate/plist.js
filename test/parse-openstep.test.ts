@@ -33,6 +33,17 @@ describe('parseOpenStep', () => {
     expect(result[1]).toBe(0x3f);
   });
 
+  it('empty data', () => {
+    const result = parseOpenStep('<>') as Uint8Array;
+    expect(result).toBeInstanceOf(Uint8Array);
+    expect(result.length).toBe(0);
+  });
+
+  it('data with uppercase hex and newlines', () => {
+    const result = parseOpenStep('<AB\n CD>') as Uint8Array;
+    expect(Array.from(result)).toEqual([0xab, 0xcd]);
+  });
+
   it('nested dict in dict', () => {
     expect(parseOpenStep('{ a = { inner = "abc"; }; b = 4; }')).toEqual({
       a: { inner: 'abc' },
@@ -131,6 +142,18 @@ describe('parseOpenStep', () => {
 
     it('unterminated data', () => {
       expect(() => parseOpenStep('<0f')).toThrow('Unterminated data');
+    });
+
+    it('data with an uneven number of hex digits', () => {
+      expect(() => parseOpenStep('<a3f>')).toThrow('uneven number');
+      expect(() => parseOpenStep('<f>')).toThrow('uneven number');
+    });
+
+    it('data with non-hex characters', () => {
+      // these used to parse as 0 bytes, because parseInt() returns NaN
+      expect(() => parseOpenStep('<zzzz>')).toThrow('hexadecimal digits');
+      expect(() => parseOpenStep('<a3 qq ff>')).toThrow('hexadecimal digits');
+      expect(() => parseOpenStep('<0x41>')).toThrow('hexadecimal digits');
     });
   });
 });
