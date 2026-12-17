@@ -157,6 +157,16 @@ class OpenStepParser {
         this.pos++;
         // Parse hex pairs
         const clean = hex.replace(/\s+/g, '');
+        // CoreFoundation rejects both of these: a non-hex character is a
+        // "Malformed data byte group ...; invalid hex", and a trailing half
+        // byte is "... uneven length". Without the checks `parseInt()` returns
+        // NaN, which writes a 0 byte, so corrupt input would read as data.
+        if (!/^[0-9a-fA-F]*$/.test(clean)) {
+          throw new Error('Invalid plist data: expected hexadecimal digits');
+        }
+        if (clean.length % 2 !== 0) {
+          throw new Error('Invalid plist data: uneven number of hexadecimal digits');
+        }
         const bytes = new Uint8Array(clean.length / 2);
         for (let i = 0; i < clean.length; i += 2) {
           bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
