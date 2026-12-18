@@ -67,6 +67,11 @@ describe.each([
         .toThrow(/outside the 64-bit range/);
     });
 
+    it.each(['0x1_0', '1_0'])('rejects underscores in XML integers: %s', text => {
+      expect(() => parse(`<plist><integer>${text}</integer></plist>`, opts))
+        .toThrow(/underscores are not supported/);
+    });
+
     it('rejects XML integers outside the 64-bit range like CoreFoundation', () => {
       expect(() => parse('<plist><integer>18446744073709551616</integer></plist>', opts))
         .toThrow(/outside the 64-bit range/);
@@ -102,6 +107,11 @@ describe.each([
         parseInt('9'.repeat(400), 10),
       );
       expect(parse('<plist><integer>-0x1F</integer></plist>', opts)).toBe(-31);
+    });
+
+    it.each(['0x1_0', '1_0'])('rejects underscores in XML integers: %s', text => {
+      expect(() => parse(`<plist><integer>${text}</integer></plist>`, opts))
+        .toThrow(/underscores are not supported/);
     });
   });
 

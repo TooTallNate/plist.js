@@ -21,6 +21,7 @@ const HEX_INTEGER = /^\s*([+-]?)0x0*([\da-f]+)/i;
  * CoreFoundation does. Without `bigint`, it is `parseInt()`, as in v5.
  */
 export function parseXmlInteger(text: string, bigint: boolean): number | bigint {
+  if (text.includes('_')) throw new Error('Invalid XML integer: underscores are not supported');
   const hexMatch = HEX_INTEGER.exec(text);
   if (!bigint) return parseInt(text, hexMatch ? 16 : 10);
 
