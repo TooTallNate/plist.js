@@ -235,6 +235,7 @@ class XmlPlistParser {
         counter += 1;
       }
       if (counter % 2 === 1) {
+        invariant(key !== null && key !== "", "Missing value for empty key while parsing <dict/>.");
         ops.set(new_obj, key!, ops.fromPrimitive(""));
       }
 

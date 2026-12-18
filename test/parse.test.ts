@@ -173,6 +173,13 @@ U=</data>
       expect(parsed).toEqual({ 'a': '' });
     });
 
+    it.each([
+      '<dict><key/></dict>',
+      '<dict><key/><key>a</key><string>b</string></dict>',
+    ])('should throw if an empty key has no value: %s', xml => {
+      expect(() => parseFixture(xml)).toThrow();
+    });
+
     it('should parse an empty key', () => {
       const parsed = parseFixture('<dict><key/><string>1</string></dict>');
       expect(parsed).toEqual({ '': '1' });
