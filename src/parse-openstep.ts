@@ -10,6 +10,15 @@ export interface ParseOpenStepOptions {
   operations?: Partial<ParseOperations>;
 }
 
+const CONTROL_ESCAPES: Record<string, string> = {
+  a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v',
+};
+
+/** Characters 0x80 to 0xFF of the NeXTSTEP encoding, which octal escapes use */
+const NEXTSTEP =
+  '\u00a0ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖÙÚÛÜÝÞµ×÷©¡¢£⁄¥ƒ§¤’“«‹›ﬁﬂ®–†‡·¦¶•‚„”»…‰¬¿' +
+  '¹ˋ´ˆ˜¯˘˙¨²˚¸³˝˛ˇ—±¼½¾àáâãäåçèéêëìÆíªîïðñŁØŒºòóôõöæùúûıüýłøœßþÿ\ufffd\ufffd';
+
 /** Values are created through `ops`, and never inspected */
 class OpenStepParser {
   input: string;
@@ -178,17 +187,7 @@ class OpenStepParser {
         this.pos++;
         if (this.pos >= this.input.length)
           throw new Error('Unterminated string escape');
-        const esc = this.input[this.pos];
-        switch (esc) {
-          case '"': result += '"'; break;
-          case '\\': result += '\\'; break;
-          case 'n': result += '\n'; break;
-          case 't': result += '\t'; break;
-          case 'r': result += '\r'; break;
-          case '0': result += '\0'; break;
-          default: result += esc; break;
-        }
-        this.pos++;
+        result += this.parseEscape();
         continue;
       }
       if (ch === '"') {
@@ -199,6 +198,21 @@ class OpenStepParser {
       this.pos++;
     }
     throw new Error('Unterminated string');
+  }
+
+  /** Reads the escape after a backslash like CoreFoundation does */
+  parseEscape(): string {
+    const numeric = /U([\da-fA-F]{1,4})|[0-7]{1,3}/y;
+    numeric.lastIndex = this.pos;
+    const match = numeric.exec(this.input);
+    if (match) {
+      this.pos = numeric.lastIndex;
+      if (match[1]) return String.fromCharCode(parseInt(match[1], 16));
+      const code = parseInt(match[0], 8) & 0xff;
+      return code < 0x80 ? String.fromCharCode(code) : NEXTSTEP[code - 0x80];
+    }
+    const ch = this.input[this.pos++];
+    return CONTROL_ESCAPES[ch] ?? ch;
   }
 
   parseUnquotedString(): string {

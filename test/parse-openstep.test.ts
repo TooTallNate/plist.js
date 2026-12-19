@@ -84,6 +84,14 @@ describe('parseOpenStep', () => {
     expect(parseOpenStep('"tab\\there"')).toBe('tab\there');
   });
 
+  it('quoted string with numeric and control escapes', () => {
+    expect(parseOpenStep('"Cr\\U00ebwyd \\Ud83d\\Ude00 \\U41"')).toBe('Crëwyd 😀 A');
+    expect(parseOpenStep('"\\a\\b\\f\\v"')).toBe('\x07\b\f\v');
+    expect(parseOpenStep('"\\033[H \\0 \\1012"')).toBe('\x1b[H \0 A2');
+    // octal codes are NeXTSTEP characters
+    expect(parseOpenStep('"\\335t\\335"')).toBe('été');
+  });
+
   it('block comments', () => {
     expect(parseOpenStep('/* comment */ { a = 1; }')).toEqual({ a: '1' });
   });
