@@ -10,6 +10,18 @@ export interface ParseOpenStepOptions {
   operations?: Partial<ParseOperations>;
 }
 
+function hexDigit(c: number): number {
+  if (c >= 0x30 && c <= 0x39) return c - 0x30; // 0-9
+  if (c >= 0x41 && c <= 0x46) return c - 0x37; // A-F
+  if (c >= 0x61 && c <= 0x66) return c - 0x57; // a-f
+  return -1;
+}
+
+/** The whitespace CoreFoundation allows between bytes in `<data>` */
+function isDataWhitespace(c: number): boolean {
+  return c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0d || c === 0x2028 || c === 0x2029;
+}
+
 const CONTROL_ESCAPES: Record<string, string> = {
   a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v',
 };
@@ -157,25 +169,36 @@ class OpenStepParser {
     }
   }
 
+  /**
+   * Like CoreFoundation's `parsePlistData()`: each byte is two adjacent hex
+   * digits, whitespace may only appear between bytes, and anything else is an
+   * error rather than silently becoming a zero byte.
+   */
   parseData(): Uint8Array {
-    this.pos++; // skip <
-    let hex = '';
-    while (this.pos < this.input.length) {
-      const ch = this.input[this.pos];
-      if (ch === '>') {
-        this.pos++;
-        // Parse hex pairs
-        const clean = hex.replace(/\s+/g, '');
-        const bytes = new Uint8Array(clean.length / 2);
-        for (let i = 0; i < clean.length; i += 2) {
-          bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
+    const { input } = this;
+    const start = ++this.pos; // skip <
+    const end = input.indexOf('>', start);
+    if (end === -1) throw new Error('Unterminated data');
+    const bytes = new Uint8Array((end - start) >> 1);
+    let length = 0;
+    let pos = start;
+    while (pos < end) {
+      const high = hexDigit(input.charCodeAt(pos));
+      if (high !== -1) {
+        const low = pos + 1 < end ? hexDigit(input.charCodeAt(pos + 1)) : -1;
+        if (low === -1) {
+          throw new Error(`Malformed data at position ${pos}: uneven number of hex digits`);
         }
-        return bytes;
+        bytes[length++] = (high << 4) | low;
+        pos += 2;
+      } else if (isDataWhitespace(input.charCodeAt(pos))) {
+        pos++;
+      } else {
+        throw new Error(`Malformed data at position ${pos}: invalid hex digit`);
       }
-      hex += ch;
-      this.pos++;
     }
-    throw new Error('Unterminated data');
+    this.pos = end + 1;
+    return length === bytes.length ? bytes : bytes.slice(0, length);
   }
 
   parseQuotedString(): string {

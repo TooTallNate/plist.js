@@ -27,6 +27,17 @@ describe('parseOpenStep', () => {
     expect(result[1]).toBe(0x1f);
   });
 
+  it('data: empty, uppercase and whitespace between bytes', () => {
+    expect(parseOpenStep('<>')).toEqual(new Uint8Array(0));
+    expect(parseOpenStep('< >')).toEqual(new Uint8Array(0));
+    expect(parseOpenStep('<ABcd Ef>')).toEqual(new Uint8Array([0xab, 0xcd, 0xef]));
+    expect(parseOpenStep('<\n\t01\r\n02 \u2028 03\u2029>')).toEqual(new Uint8Array([1, 2, 3]));
+    // The result is exactly sized, not a view of a larger buffer
+    const result = parseOpenStep('<01 02 03 04>') as Uint8Array;
+    expect(result.byteLength).toBe(4);
+    expect(result.buffer.byteLength).toBe(4);
+  });
+
   it('data hex pairs', () => {
     const result = parseOpenStep('<0a3f>') as Uint8Array;
     expect(result[0]).toBe(0x0a);
@@ -135,6 +146,22 @@ describe('parseOpenStep', () => {
 
     it('unterminated array', () => {
       expect(() => parseOpenStep('(a, b')).toThrow('Unterminated array');
+    });
+
+    it('data with characters that are not hex digits', () => {
+      // These used to become zero bytes: <zzzz> parsed as 00 00
+      expect(() => parseOpenStep('<zzzz>')).toThrow('invalid hex digit');
+      expect(() => parseOpenStep('<a3 qq ff>')).toThrow('invalid hex digit');
+      expect(() => parseOpenStep('<0x12>')).toThrow();
+      expect(() => parseOpenStep('{ d = <a3-ff>; }')).toThrow('position 9');
+    });
+
+    it('data with an uneven number of hex digits', () => {
+      // These used to drop the trailing digit: <a3f> parsed as a3
+      expect(() => parseOpenStep('<a3f>')).toThrow('uneven number of hex digits');
+      expect(() => parseOpenStep('<f>')).toThrow('uneven number of hex digits');
+      // Like CoreFoundation, a byte's two digits must be adjacent
+      expect(() => parseOpenStep('<a 3>')).toThrow('uneven number of hex digits');
     });
 
     it('unterminated data', () => {
