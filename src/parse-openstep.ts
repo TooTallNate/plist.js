@@ -17,6 +17,11 @@ function hexDigit(c: number): number {
   return -1;
 }
 
+/** The line ends CoreFoundation ends a `//` comment at */
+function isLineEnd(c: number): boolean {
+  return c === 0x0a || c === 0x0d || c === 0x2028 || c === 0x2029;
+}
+
 /** The whitespace CoreFoundation allows between bytes in `<data>` */
 function isDataWhitespace(c: number): boolean {
   return c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0d || c === 0x2028 || c === 0x2029;
@@ -67,8 +72,9 @@ class OpenStepParser {
         this.input[this.pos + 1] === '/'
       ) {
         this.pos += 2;
-        const end = this.input.indexOf('\n', this.pos);
-        this.pos = end === -1 ? this.input.length : end + 1;
+        while (this.pos < this.input.length && !isLineEnd(this.input.charCodeAt(this.pos))) {
+          this.pos++;
+        }
         continue;
       }
       break;

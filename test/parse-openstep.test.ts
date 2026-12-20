@@ -194,6 +194,14 @@ describe('parseOpenStep', () => {
       expect(() => parseOpenStep('')).toThrow('Unexpected end of input');
     });
 
+    it('line comments end at \\r, U+2028 and U+2029', () => {
+      // A comment used to run to the end of the input, so these lost entries
+      expect(parseOpenStep('// Title\r"a" = "1";\r"b" = "2";\r')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\r"b" = "2";\r')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\r\n"b" = "2";\r\n')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\u2028"b" = "2"; // note\u2029"c" = "3";')).toEqual({ a: '1', b: '2', c: '3' });
+    });
+
     it('still a single string when nothing follows', () => {
       expect(parseOpenStep(' "abc" // c\n')).toBe('abc');
     });
