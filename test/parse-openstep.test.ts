@@ -167,6 +167,50 @@ describe('parseOpenStep', () => {
     it('unterminated data', () => {
       expect(() => parseOpenStep('<0f')).toThrow('Unterminated data');
     });
+
+    it('junk after the plist', () => {
+      // These used to return the first value and ignore the rest
+      expect(() => parseOpenStep('{ a = b; } c')).toThrow('Junk after plist');
+      expect(() => parseOpenStep('(a) (b)')).toThrow('Junk after plist');
+      expect(() => parseOpenStep('<0a> b')).toThrow('Junk after plist');
+    });
+  });
+
+  describe('strings files', () => {
+    it('entries without braces', () => {
+      // This used to return just "greeting"
+      const strings = '/* Greeting */\n"greeting" = "Hello";\n\n"farewell" = "Bye \\U00e9";\n';
+      expect(parseOpenStep(strings)).toEqual({ greeting: 'Hello', farewell: 'Bye é' });
+      expect(parseOpenStep('a = b; c = (d);')).toEqual({ a: 'b', c: ['d'] });
+    });
+
+    it('key-only shorthand', () => {
+      expect(parseOpenStep('"OK"; "Cancel" = "Annuler";')).toEqual({ OK: 'OK', Cancel: 'Annuler' });
+    });
+
+    it('only comments and whitespace', () => {
+      expect(parseOpenStep('/* No strings yet */\n')).toEqual({});
+      expect(parseOpenStep(' \n')).toEqual({});
+      expect(() => parseOpenStep('')).toThrow('Unexpected end of input');
+    });
+
+    it('line comments end at \\r, U+2028 and U+2029', () => {
+      // A comment used to run to the end of the input, so these lost entries
+      expect(parseOpenStep('// Title\r"a" = "1";\r"b" = "2";\r')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\r"b" = "2";\r')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\r\n"b" = "2";\r\n')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\u2028"b" = "2"; // note\u2029"c" = "3";')).toEqual({ a: '1', b: '2', c: '3' });
+    });
+
+    it('still a single string when nothing follows', () => {
+      expect(parseOpenStep(' "abc" // c\n')).toBe('abc');
+    });
+
+    it('errors in an entry', () => {
+      expect(() => parseOpenStep('"a" = "b"; "c" "d";')).toThrow("Expected '='");
+      expect(() => parseOpenStep('a = b; }')).toThrow();
+      expect(() => parseOpenStep('__proto__ = x;')).toThrow(/__proto__/);
+    });
   });
 });
 
