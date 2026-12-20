@@ -108,25 +108,58 @@ class OpenStepParser {
     return key;
   }
 
+  /**
+   * Like CoreFoundation, a plist whose top level is a string followed by more
+   * input is read again as a strings file: dictionary entries without braces.
+   * Anything after another top-level value is an error.
+   */
+  parseTopLevel(): unknown {
+    this.skipWhitespaceAndComments();
+    // Only whitespace and comments, as in an empty .strings file
+    if (this.input.length > 0 && this.pos >= this.input.length) {
+      return this.ops.createDict();
+    }
+    const isString = !'{(<'.includes(this.input[this.pos]);
+    const value = this.parseValue();
+    this.skipWhitespaceAndComments();
+    if (this.pos >= this.input.length) return value;
+    if (!isString) throw new Error(`Junk after plist at position ${this.pos}`);
+    this.pos = 0;
+    return this.parseDictContent();
+  }
+
   parseDict(): unknown {
     this.pos++; // skip {
+    return this.parseDictContent('}');
+  }
+
+  /** Entries up to `end`, or up to the end of the input when there is none */
+  parseDictContent(end?: string): unknown {
     const obj = this.ops.createDict();
     while (true) {
       this.skipWhitespaceAndComments();
-      if (this.pos >= this.input.length)
-        throw new Error('Unterminated dictionary');
-      if (this.input[this.pos] === '}') {
+      if (this.pos >= this.input.length) {
+        if (end) throw new Error('Unterminated dictionary');
+        return obj;
+      }
+      if (this.input[this.pos] === end) {
         this.pos++;
         return obj;
       }
       const key = this.parseKey();
       this.skipWhitespaceAndComments();
-      if (this.pos >= this.input.length || this.input[this.pos] !== '=')
-        throw new Error(
-          `Expected '=' after key "${key}" at position ${this.pos}`
-        );
-      this.pos++; // skip =
-      const value = this.parseValue();
+      let value: unknown;
+      if (!end && this.input[this.pos] === ';') {
+        // The strings file shorthand: `"key";` is `"key" = "key";`
+        value = this.ops.fromPrimitive(key);
+      } else {
+        if (this.pos >= this.input.length || this.input[this.pos] !== '=')
+          throw new Error(
+            `Expected '=' after key "${key}" at position ${this.pos}`
+          );
+        this.pos++; // skip =
+        value = this.parseValue();
+      }
       this.ops.set(obj, key, value);
       this.skipWhitespaceAndComments();
       if (this.pos < this.input.length && this.input[this.pos] === ';') {
@@ -258,8 +291,9 @@ class OpenStepParser {
 }
 
 /**
- * Parses an OpenStep/ASCII plist string into a plist value. OpenStep plists
- * have no integer type, so the result never contains a `bigint`.
+ * Parses an OpenStep/ASCII plist string, or a `.strings` file, into a plist
+ * value. OpenStep plists have no integer type, so the result never contains a
+ * `bigint`.
  */
 export function parseOpenStep(
   input: string,
@@ -268,5 +302,5 @@ export function parseOpenStep(
 export function parseOpenStep(input: string, opts?: ParseOpenStepOptions): PlistValueWithoutBigInt;
 export function parseOpenStep(input: string, opts?: ParseOpenStepOptions): unknown {
   const parser = new OpenStepParser(input, mergeOperations(defaultParseOperations, opts?.operations));
-  return parser.parseValue();
+  return parser.parseTopLevel();
 }

@@ -167,6 +167,42 @@ describe('parseOpenStep', () => {
     it('unterminated data', () => {
       expect(() => parseOpenStep('<0f')).toThrow('Unterminated data');
     });
+
+    it('junk after the plist', () => {
+      // These used to return the first value and ignore the rest
+      expect(() => parseOpenStep('{ a = b; } c')).toThrow('Junk after plist');
+      expect(() => parseOpenStep('(a) (b)')).toThrow('Junk after plist');
+      expect(() => parseOpenStep('<0a> b')).toThrow('Junk after plist');
+    });
+  });
+
+  describe('strings files', () => {
+    it('entries without braces', () => {
+      // This used to return just "greeting"
+      const strings = '/* Greeting */\n"greeting" = "Hello";\n\n"farewell" = "Bye \\U00e9";\n';
+      expect(parseOpenStep(strings)).toEqual({ greeting: 'Hello', farewell: 'Bye é' });
+      expect(parseOpenStep('a = b; c = (d);')).toEqual({ a: 'b', c: ['d'] });
+    });
+
+    it('key-only shorthand', () => {
+      expect(parseOpenStep('"OK"; "Cancel" = "Annuler";')).toEqual({ OK: 'OK', Cancel: 'Annuler' });
+    });
+
+    it('only comments and whitespace', () => {
+      expect(parseOpenStep('/* No strings yet */\n')).toEqual({});
+      expect(parseOpenStep(' \n')).toEqual({});
+      expect(() => parseOpenStep('')).toThrow('Unexpected end of input');
+    });
+
+    it('still a single string when nothing follows', () => {
+      expect(parseOpenStep(' "abc" // c\n')).toBe('abc');
+    });
+
+    it('errors in an entry', () => {
+      expect(() => parseOpenStep('"a" = "b"; "c" "d";')).toThrow("Expected '='");
+      expect(() => parseOpenStep('a = b; }')).toThrow();
+      expect(() => parseOpenStep('__proto__ = x;')).toThrow(/__proto__/);
+    });
   });
 });
 
