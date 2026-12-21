@@ -176,7 +176,7 @@ The browser build uses native `DOMParser` and string-based XML building, so `@xm
 Parse a plist. Format is auto-detected.
 
 - **input**: `string | Uint8Array | ArrayBuffer`
-- **opts.bigint**: `boolean` (default: `true`) — return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER` as an exact `bigint`. Safe integers are always `number`. XML `<integer>` values outside the 64-bit range (`-2^63`..`2^64 - 1`) throw, like CoreFoundation. Pass `false` to get every integer as a (possibly rounded) `number`, as in v5.
+- **opts.bigint**: `boolean` (default: `true`) — return integers outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER` as an exact `bigint`. Safe integers are always `number`. Pass `false` to get every integer as a (possibly rounded) `number`, as in v5. Either way, XML `<integer>` values are validated like CoreFoundation: an optionally signed decimal or `0x` hexadecimal integer with nothing after the digits, in the 64-bit range (`-2^63`..`2^64 - 1`). Anything else throws.
 - **opts.operations**: `Partial<ParseOperations>` — override how values are created. See [Parse operations](#parse-operations).
 - **returns**: `PlistValue` (`PlistValueWithoutBigInt` with `{ bigint: false }`, `unknown` with `operations`)
 

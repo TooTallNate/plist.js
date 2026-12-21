@@ -4,6 +4,23 @@ import * as node from '../src/index.js';
 import * as browser from '../src/index.browser.js';
 import type { PlistValue, PlistValueWithBigInt, PlistValueWithoutBigInt } from '../src/index.js';
 
+// CoreFoundation's parseIntegerTag() rejects anything after the digits
+const malformed = [
+  '1_0', '0x1_0', '1.5', '1e3', '1abc', '0x1g', '0xg', '5-', '0x', '-0x', '+', '-', '+-1', '--1',
+  '1 2', '12 ', '12\n', '0x 1', '0b101', '0o17', 'NaN', 'Infinity', '\u0661\u0662', '\u00a012',
+];
+// Whitespace before the sign and between the sign and the digits is skipped
+const wellFormed: [string, number][] = [
+  ['\n\t 42', 42],
+  ['+ 5', 5],
+  ['- \t0x1F', -31],
+  ['\u300012', 12],
+  ['\u2003-\u200b7', -7],
+  ['-0', 0],
+  ['0x000', 0],
+  ['000', 0],
+];
+
 const wide = [
   Number.MIN_SAFE_INTEGER,
   Number.MAX_SAFE_INTEGER,
@@ -47,7 +64,7 @@ describe.each([
     });
 
     it('accepts a signed wide decimal with leading zeros', () => {
-      expect(parse('<plist><integer>  +0009007199254740993 </integer></plist>', opts)).toBe(
+      expect(parse('<plist><integer>  +0009007199254740993</integer></plist>', opts)).toBe(
         9007199254740993n,
       );
       expect(parse(`<plist><integer>${'0'.repeat(1000)}18446744073709551615</integer></plist>`, opts))
@@ -67,9 +84,12 @@ describe.each([
         .toThrow(/outside the 64-bit range/);
     });
 
-    it.each(['0x1_0', '1_0'])('rejects underscores in XML integers: %s', text => {
-      expect(() => parse(`<plist><integer>${text}</integer></plist>`, opts))
-        .toThrow(/underscores are not supported/);
+    it.each(malformed)('rejects a malformed XML integer like CoreFoundation: %j', text => {
+      expect(() => parse(`<plist><integer>${text}</integer></plist>`, opts)).toThrow(/Invalid <integer>/);
+    });
+
+    it.each(wellFormed)('accepts CoreFoundation whitespace and signs: %j', (text, expected) => {
+      expect(parse(`<plist><integer>${text}</integer></plist>`, opts)).toBe(expected);
     });
 
     it('rejects XML integers outside the 64-bit range like CoreFoundation', () => {
@@ -94,7 +114,16 @@ describe.each([
   describe('with { bigint: false }', () => {
     const opts = { bigint: false } as const;
 
-    it('returns numbers, as in v5', () => {
+    it('rejects XML integers outside the 64-bit range like CoreFoundation', () => {
+      expect(() => parse(`<plist><integer>${'9'.repeat(400)}</integer></plist>`, opts))
+        .toThrow(/outside the 64-bit range/);
+      expect(() => parse('<plist><integer>18446744073709551616</integer></plist>', opts))
+        .toThrow(/outside the 64-bit range/);
+      expect(() => parse('<plist><integer>-0x8000000000000001</integer></plist>', opts))
+        .toThrow(/outside the 64-bit range/);
+    });
+
+    it('returns numbers', () => {
       const binary = buildBinary(wide);
       const decoded = parseBinary(binary, opts) as unknown[];
       for (const v of decoded) expect(typeof v).toBe('number');
@@ -103,15 +132,16 @@ describe.each([
       expect(parse('<plist><integer>12345678901234567890</integer></plist>', opts)).toBe(
         12345678901234567890,
       );
-      expect(parse(`<plist><integer>${'9'.repeat(400)}</integer></plist>`, opts)).toBe(
-        parseInt('9'.repeat(400), 10),
-      );
+      expect(parse('<plist><integer>18446744073709551615</integer></plist>', opts)).toBe(2 ** 64);
       expect(parse('<plist><integer>-0x1F</integer></plist>', opts)).toBe(-31);
     });
 
-    it.each(['0x1_0', '1_0'])('rejects underscores in XML integers: %s', text => {
-      expect(() => parse(`<plist><integer>${text}</integer></plist>`, opts))
-        .toThrow(/underscores are not supported/);
+    it.each(malformed)('rejects a malformed XML integer like CoreFoundation: %j', text => {
+      expect(() => parse(`<plist><integer>${text}</integer></plist>`, opts)).toThrow(/Invalid <integer>/);
+    });
+
+    it.each(wellFormed)('accepts CoreFoundation whitespace and signs: %j', (text, expected) => {
+      expect(parse(`<plist><integer>${text}</integer></plist>`, opts)).toBe(expected);
     });
   });
 

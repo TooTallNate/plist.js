@@ -9,34 +9,48 @@ const MAX_INTEGER = 2n ** 64n - 1n;
 const MAX_DIGITS = 20;
 const MAX_HEX_DIGITS = 16;
 
-// CoreFoundation also reads hexadecimal integers, e.g. `0x1F` or `-0x1F`.
-const HEX_INTEGER = /^\s*([+-]?)0x0*([\da-f]+)/i;
+// The whitespace CoreFoundation skips in an <integer> (`isWhitespace()` in
+// CFPropertyList.c): ASCII controls, space and DEL, and the Unicode spaces
+// U+2000-U+200B, U+202F, U+205F and U+3000.
+const WS = '[\\x00-\\x20\\x7f\\u2000-\\u200b\\u202f\\u205f\\u3000]';
+
+// CoreFoundation's `parseIntegerTag()` grammar, with nothing allowed after
+// the digits:
+//   decimal  S*(-|+)?S*[0-9]+
+//   hex      S*(-|+)?S*0[xX][0-9a-fA-F]+
+// The whitespace after the sign is only tried when there is a sign, and
+// leading zeros are stripped in code, so matching stays linear.
+const XML_INTEGER = new RegExp(`^${WS}*(?:([+-])${WS}*)?(?:0[xX]([\\da-fA-F]+)|(\\d+))$`);
 
 /**
- * Parse the text of an XML `<integer>`.
+ * Parse the text of an XML `<integer>` like CoreFoundation: an optionally
+ * signed decimal or `0x` hexadecimal integer in the 64-bit range
+ * (`-2^63`..`2^64 - 1`), and nothing else. Anything else throws.
  *
- * With `bigint` (the default), this reads the leading decimal or hexadecimal
- * number like `parseInt()`, but returns integers outside the safe integer range
- * as an exact `bigint` and throws for values outside the 64-bit range, like
- * CoreFoundation does. Without `bigint`, it is `parseInt()`, as in v5.
+ * With `bigint` (the default), integers outside the safe integer range are
+ * returned as an exact `bigint`. Without it, every integer is a `number`,
+ * rounded when it is outside the safe integer range.
  */
 export function parseXmlInteger(text: string, bigint: boolean): number | bigint {
-  if (text.includes('_')) throw new Error('Invalid XML integer: underscores are not supported');
-  const hexMatch = HEX_INTEGER.exec(text);
-  if (!bigint) return parseInt(text, hexMatch ? 16 : 10);
-
-  const match = hexMatch ?? /^\s*([+-]?)0*(\d+)/.exec(text);
-  if (!match) return NaN;
-
-  const [, sign, digits] = match;
-  if (digits.length > (hexMatch ? MAX_HEX_DIGITS : MAX_DIGITS)) {
+  const match = XML_INTEGER.exec(text);
+  if (!match) {
+    throw new Error(
+      `Invalid <integer> ${JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text)}: ` +
+        'expected an optionally signed decimal or 0x-prefixed hexadecimal integer',
+    );
+  }
+  const [, sign, hex, decimal] = match;
+  const raw = hex ?? decimal;
+  const firstNonZero = raw.search(/[^0]/);
+  const digits = firstNonZero === -1 ? '0' : raw.slice(firstNonZero);
+  if (digits.length > (hex ? MAX_HEX_DIGITS : MAX_DIGITS)) {
     throw new Error('Integer overflow: <integer> is outside the 64-bit range');
   }
-  const magnitude = BigInt(hexMatch ? `0x${digits}` : digits);
+  const magnitude = BigInt(hex ? `0x${digits}` : digits);
   const value = sign === '-' ? -magnitude : magnitude;
   if (value < MIN_INTEGER || value > MAX_INTEGER) {
     throw new Error('Integer overflow: <integer> is outside the 64-bit range');
   }
   const number = Number(value);
-  return Number.isSafeInteger(number) ? number : value;
+  return !bigint || Number.isSafeInteger(number) ? number : value;
 }
