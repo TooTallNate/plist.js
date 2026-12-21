@@ -234,10 +234,8 @@ class XmlPlistParser {
         }
         counter += 1;
       }
-      if (counter % 2 === 1) {
-        invariant(key !== null && key !== "", "Missing value for empty key while parsing <dict/>.");
-        ops.set(new_obj, key!, ops.fromPrimitive(""));
-      }
+      // Like CoreFoundation's parseDictTag(), every key needs a value
+      invariant(counter % 2 === 0, `Value missing for key ${JSON.stringify(key)} inside <dict/>.`);
 
       return new_obj;
     } else if (node.nodeName === "array") {

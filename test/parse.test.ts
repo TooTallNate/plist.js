@@ -168,16 +168,19 @@ U=</data>
       expect(() => parseFixture('<dict><key>a</key><key>b</key></dict>')).toThrow();
     });
 
-    it('should parse to empty string if value is missing', () => {
-      const parsed = parseFixture('<dict><key>a</key></dict>');
-      expect(parsed).toEqual({ 'a': '' });
+    it.each([
+      ['<dict><key>a</key></dict>', 'Value missing for key "a" inside <dict/>.'],
+      ['<dict><key/></dict>', 'Value missing for key "" inside <dict/>.'],
+      ['<dict><key>a</key><string>1</string><key>b</key></dict>', 'Value missing for key "b" inside <dict/>.'],
+      ['<dict><key>a</key><!-- comment --> </dict>', 'Value missing for key "a" inside <dict/>.'],
+    ])('should throw if a key has no value, like CoreFoundation: %s', (xml, message) => {
+      expect(() => parseFixture(xml)).toThrow(message);
     });
 
-    it.each([
-      '<dict><key/></dict>',
-      '<dict><key/><key>a</key><string>b</string></dict>',
-    ])('should throw if an empty key has no value: %s', xml => {
-      expect(() => parseFixture(xml)).toThrow();
+    it('should throw if an empty key is followed by another key', () => {
+      expect(() => parseFixture('<dict><key/><key>a</key><string>b</string></dict>')).toThrow(
+        /Keys and values must alternate/,
+      );
     });
 
     it('should parse an empty key', () => {
