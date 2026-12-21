@@ -1,5 +1,25 @@
 # plist
 
+## 6.0.1
+
+### Patch Changes
+
+- 813aa70: `parseBinary()` reads a 16-byte integer as unsigned, using only its low 8 bytes, like CoreFoundation. `ff…ff` was read as `-1` and is now `18446744073709551615`; `00…01 00…00` was read as `2^64` and is now `0`. That is what macOS `plutil` prints for both. Values from 2^63 up to 2^64 - 1, as written by CoreFoundation, Python's `plistlib` and `buildBinary()`, read the same as before.
+- 813aa70: `parseBinary()` now keeps the first value of a duplicate dict key, not the last, like CoreFoundation: macOS `plutil` reads `{A: 1, A: 2}` as `{"A":1}`. No real writer produces duplicate keys, so this only changes hand-made files, but plist.js and Apple's parser now see the same value for them.
+- 813aa70: `parseBinary()` reads binary plists that macOS `plutil` reads and it used to reject: a header of `bplist0` followed by any character (like `bplist01`), offset and object-ref sizes other than 1, 2, 4 and 8 bytes (like 3 or 9), counts and lengths stored in 16 to 128 bytes, and UIDs longer than 8 bytes. As in CoreFoundation, only the low 8 bytes of these wider ints are read, and a UID above 2^32 - 1 is still rejected.
+- 273af73: `build()` now throws a `RangeError` for a `bigint` outside the 64-bit range (-2^63 up to 2^64 - 1), like `buildBinary()` already does. Before, it wrote the value as an `<integer>` that macOS `plutil` rejects with "Integer overflow" (or "underflow"). Unlike a `number`, a `bigint` can't fall back to `<real>` without losing digits.
+- dd4fb67: `parseOpenStep()` now accepts the `key;` shorthand for `key = key;` in any dict, like `{ a; b = c; }` or `{ x = { y; }; }`, as macOS `plutil` does. Before, it only worked at the top level of a `.strings` file.
+- dd4fb67: `parseOpenStep()` now accepts strings in single quotes, like `{ key = 'hello world'; }`, as keys, values, a top-level string or in a `.strings` file, as macOS `plutil` does. They take the same escapes as double-quoted strings, and each kind of quote can hold the other (`('a"b', "a'b")`).
+- dd4fb67: `parseOpenStep()` now accepts a `/*` comment left open at the end of the input, like `{ a = b; } /* note`, as macOS `plutil` does. The comment runs to the end of the input, so it's still an error if something was missing, like the `}` in `{ a = b; /* note`.
+- b1141ee: `build()` writes years like CoreFoundation: `10000-01-01T…` instead of `+010000-01-01T…`, which macOS couldn't read, and `-100-…` instead of `-000100-…`.
+- b1141ee: `<date>` reads everything CoreFoundation does: years of any length and negative years (`12020-…`, `-0001-…`), and out-of-range fields roll over like a leap second (`23:59:60`, month 13). The forms plist.js already read still work.
+- b1141ee: The Node `build()` writes empty data as `<data></data>`. macOS rejected the whole file for `<data/>` ("Encountered empty <data>").
+- b1141ee: `parse()` detects the format like CoreFoundation (macOS `plutil`): binary, then XML, then OpenStep. XML or OpenStep given as a `Uint8Array`, `ArrayBuffer` or `Buffer` (e.g. `fs.readFileSync('Info.plist')`) is decoded and parsed, instead of throwing "bad magic". Bytes are decoded by byte order mark, then UTF-16 without one, then the XML declaration's `encoding` (an unknown one throws, like CoreFoundation). OpenStep that doesn't start with `{` or `(`, like a `.strings` file, a leading comment or a bare string, is read too, and so is OpenStep `<data>` at the top level.
+- a7550f1: Write numbers in `build()` the way `buildBinary()` does: integers from -2^63 up to 2^64 - 1 as `<integer>` with all their digits, and integers outside that range as `<real>`. macOS `plutil` rejected `<integer>` values beyond 64 bits (like `1e20`) and `-2^63` (written as `-9223372036854776000`), and `2^63` was written as `9223372036854776000`.
+- b1141ee: A `<key>` or `<integer>` is now all of its text and CDATA, like `<string>`. Before, only its first part was read: `<key>a<![CDATA[b]]>c</key>` was `"a"` instead of `"abc"`, and a comment's text could become the key or the value of an `<integer>`.
+- b1141ee: `parse()` skips a byte order mark or whitespace before `<?xml`, like CoreFoundation.
+- b1141ee: `parse()` reads an XML document whose root is a plist element other than `<plist>` (e.g. a bare `<dict>`), and skips processing instructions inside containers, like CoreFoundation.
+
 ## 6.0.0
 
 ### Major Changes
