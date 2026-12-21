@@ -54,3 +54,16 @@ export function parseXmlInteger(text: string, bigint: boolean): number | bigint 
   const number = Number(value);
   return !bigint || Number.isSafeInteger(number) ? number : value;
 }
+
+/**
+ * Format a `bigint` as the text of an XML `<integer>`. CoreFoundation only
+ * reads an `<integer>` from -2^63 up to 2^64 - 1, so anything outside that
+ * range throws, like `buildBinary()`. A `bigint` can't become a `<real>`
+ * without losing digits.
+ */
+export function formatXmlInteger(value: bigint): string {
+  if (value < MIN_INTEGER || value > MAX_INTEGER) {
+    throw new RangeError(`Integer ${value} does not fit in a plist <integer>`);
+  }
+  return value.toString();
+}

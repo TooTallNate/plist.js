@@ -63,6 +63,21 @@ describe('plist', () => {
 </plist>`);
     });
 
+    it('should write a BigInt at the edges of the 64-bit range', () => {
+      expect(build(2n ** 64n - 1n)).toContain('<integer>18446744073709551615</integer>');
+      expect(build(-(2n ** 63n))).toContain('<integer>-9223372036854775808</integer>');
+      expect(parse(build(2n ** 64n - 1n))).toBe(2n ** 64n - 1n);
+    });
+
+    it.each([2n ** 64n, -(2n ** 63n) - 1n, 10n ** 30n])(
+      'should throw for a BigInt outside the 64-bit range, like buildBinary(): %s',
+      value => {
+        expect(() => build(value)).toThrow(RangeError);
+        expect(() => build({ a: [value] })).toThrow(`Integer ${value} does not fit in a plist <integer>`);
+        expect(() => buildBinary(value)).toThrow(RangeError);
+      },
+    );
+
     it('should create a plist XML date from a Date', () => {
       const xml = build(new Date('2010-02-08T21:41:23Z'));
       expect(xml).toBe(`<?xml version="1.0" encoding="UTF-8"?>

@@ -1,6 +1,7 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
 import { formatXmlDate } from './xml-date.js';
+import { formatXmlInteger } from './xml-integer.js';
 import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 /**
@@ -105,7 +106,7 @@ function walk_obj(
       return;
     }
     case 'bigint':
-      next_child.ele('integer').txt(String(ops.toPrimitive(next)));
+      next_child.ele('integer').txt(formatXmlInteger(ops.toPrimitive(next) as bigint));
       return;
     case 'boolean':
       next_child.ele(ops.toPrimitive(next) ? 'true' : 'false');
