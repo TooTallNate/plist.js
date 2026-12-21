@@ -73,8 +73,11 @@ export function build(obj: unknown, opts?: BuildOptions): string {
     switch (ops.typeOf(value)) {
       case 'number': {
         const n = ops.toPrimitive(value) as number;
-        const tag = Number.isInteger(n) && Math.abs(n) < 1e21 ? 'integer' : 'real';
-        emit(depth, '<' + tag + '>' + String(n) + '</' + tag + '>');
+        // same rule as the Node build()
+        const isInteger = Number.isInteger(n) && n >= -(2 ** 63) && n < 2 ** 64;
+        const tag = isInteger ? 'integer' : 'real';
+        const text = isInteger ? BigInt(n).toString() : String(n);
+        emit(depth, '<' + tag + '>' + text + '</' + tag + '>');
         return;
       }
       case 'bigint':

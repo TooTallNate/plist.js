@@ -97,8 +97,11 @@ function walk_obj(
   switch (ops.typeOf(next)) {
     case 'number': {
       const n = ops.toPrimitive(next) as number;
-      const tag_type = Number.isInteger(n) && Math.abs(n) < 1e21 ? 'integer' : 'real';
-      next_child.ele(tag_type).txt(String(n));
+      // Like buildBinary(): integers that fit a 64-bit plist int are written
+      // with all their digits, anything else (fractions, NaN, Infinity and
+      // integers beyond 64 bits, which CoreFoundation rejects) as a real
+      const isInteger = Number.isInteger(n) && n >= -(2 ** 63) && n < 2 ** 64;
+      next_child.ele(isInteger ? 'integer' : 'real').txt(isInteger ? BigInt(n).toString() : String(n));
       return;
     }
     case 'bigint':
