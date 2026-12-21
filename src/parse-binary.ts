@@ -1,24 +1,33 @@
 import type { ParseOptions, PlistValue, PlistValueWithoutBigInt } from './parse-xml.js';
-import { BPLIST_MAGIC, EPOCH_2001 } from './bplist.js';
+import { BPLIST_MAGIC_PREFIX, EPOCH_2001 } from './bplist.js';
 import { toIntegerResult } from './integer.js';
 import { assertSafeKey } from './safe-key.js';
 import { type ParseOperations, defaultParseOperations, mergeOperations } from './operations.js';
 
+/**
+ * Read a big-endian unsigned int of any `size` in bytes. Like
+ * CoreFoundation's `_getSizedInt()`, only the low 64 bits count, so the
+ * leading bytes of an int wider than 8 bytes are ignored. Values above 2^53
+ * are rounded, but every caller rejects anything that large as out of
+ * bounds anyway.
+ */
 function readSizedInt(view: DataView, offset: number, size: number): number {
   switch (size) {
     case 1: return view.getUint8(offset);
     case 2: return view.getUint16(offset);
     case 4: return view.getUint32(offset);
-    case 8: {
-      const hi = view.getUint32(offset);
-      const lo = view.getUint32(offset + 4);
-      // For values that fit in safe integer range
-      return hi * 0x100000000 + lo;
-    }
-    default:
-      throw new Error(`Unsupported int size: ${size}`);
   }
+  let value = 0;
+  for (let i = Math.max(0, size - 8); i < size; i++) {
+    value = value * 256 + view.getUint8(offset + i);
+  }
+  return value;
 }
+
+// The widest extended length (a count or size) that is read. CoreFoundation
+// stores the byte count of the length int in 8 bits, so a 256-byte or wider
+// length wraps around and reads as 0; those are rejected instead.
+const MAX_EXT_SIZE_BYTES = 128;
 
 /**
  * Parse a binary plist (bplist00 format) into a PlistValue.
@@ -43,8 +52,9 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
   const len = data.byteLength;
 
   // Validate header
-  const header = String.fromCharCode(...data.subarray(0, 8));
-  if (header !== BPLIST_MAGIC) {
+  // CoreFoundation accepts any version character after "bplist0"
+  const header = String.fromCharCode(...data.subarray(0, BPLIST_MAGIC_PREFIX.length));
+  if (header !== BPLIST_MAGIC_PREFIX) {
     throw new Error('Invalid binary plist: bad magic');
   }
 
@@ -60,7 +70,8 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
   const topObject = readSizedInt(view, trailerOffset + 16, 8);
   const offsetTableOffset = readSizedInt(view, trailerOffset + 24, 8);
 
-  if (![1, 2, 4, 8].includes(offsetTableOffsetSize) || ![1, 2, 4, 8].includes(objectRefSize)) {
+  // Any size works, as in CoreFoundation (3 bytes, 9 bytes, ...)
+  if (offsetTableOffsetSize < 1 || objectRefSize < 1) {
     throw new Error('Invalid binary plist: bad trailer int size');
   }
   if (
@@ -137,6 +148,14 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
       const extMarker = view.getUint8(offset);
       offset++;
       const extSize = 1 << (extMarker & 0x0f);
+      if (extSize > 8) {
+        if (extSize > MAX_EXT_SIZE_BYTES) {
+          throw new Error(`Unsupported int size: ${extSize}`);
+        }
+        if (extSize > objectAreaEnd - offset) {
+          throw new Error('Invalid binary plist: object extends past object area');
+        }
+      }
       size = readSizedInt(view, offset, extSize);
       offset += extSize;
     }
@@ -235,10 +254,9 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
         }
         if (byteCount === 16) {
           // Written for values from 2^63 up to 2^64 - 1 (CoreFoundation,
-          // plistlib); read as a signed 128 bit int like they do
-          const hi = view.getBigInt64(offset);
-          const lo = view.getBigUint64(offset + 8);
-          return ops.fromPrimitive(toIntegerResult((hi << 64n) | lo, bigint));
+          // plistlib, buildBinary()), with the high 8 bytes zero. Like
+          // CoreFoundation, read only the low 8 bytes, as an unsigned int.
+          return ops.fromPrimitive(toIntegerResult(view.getBigUint64(offset + 8), bigint));
         }
         throw new Error(`Unsupported int size: ${byteCount}`);
       }
@@ -272,11 +290,9 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
       case 0x8: { // UID
         const byteCount = size + 1;
         claim(offset, byteCount);
-        let uid = 0;
-        for (let i = 0; i < byteCount; i++) {
-          uid = uid * 256 + view.getUint8(offset + i);
-          if (uid > 0xffffffff) throw new RangeError('Binary plist UID exceeds 32 bits');
-        }
+        // Only the low 64 bits count, as for any sized int
+        const uid = readSizedInt(view, offset, byteCount);
+        if (uid > 0xffffffff) throw new RangeError('Binary plist UID exceeds 32 bits');
         const dict = ops.createDict();
         ops.set(dict, 'CF$UID', ops.fromPrimitive(uid));
         return dict;
@@ -295,10 +311,17 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
       case 0xd: { // dict
         claim(offset, size * 2 * objectRefSize);
         const dict = ops.createDict();
+        // CoreFoundation keeps the first value of a duplicate key. Every
+        // value is still parsed, so it fails on the same invalid input.
+        const seen = new Set<string>();
         for (let i = 0; i < size; i++) {
           const keyRef = readRef(offset + i * objectRefSize);
           const valRef = readRef(offset + (size + i) * objectRefSize);
-          ops.set(dict, parseKey(keyRef), parseObject(valRef));
+          const key = parseKey(keyRef);
+          const value = parseObject(valRef);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          ops.set(dict, key, value);
         }
         return dict;
       }

@@ -213,7 +213,7 @@ The parsers create every value they return through a `ParseOperations` object, a
 | `createDict()` | `{}` |
 | `set(target, key, value)` | adds an array element (`key` is the next index) or an own dict property (`key` is a string, never `__proto__`) |
 
-Containers are created empty and then populated in document order. A dict key can repeat if the plist has duplicate keys; the last value wins.
+Containers are created empty and then populated in document order. A dict key can repeat if an XML or OpenStep plist has duplicate keys; the last value wins. In a binary plist the first value wins, as in CoreFoundation, and `set` is only called for the first one.
 
 ```ts
 import { runInNewContext } from 'node:vm';
