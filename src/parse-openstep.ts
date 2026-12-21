@@ -27,6 +27,11 @@ function isDataWhitespace(c: number): boolean {
   return c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0d || c === 0x2028 || c === 0x2029;
 }
 
+/** Like CoreFoundation, a string can be in double or single quotes */
+function isQuote(ch: string): boolean {
+  return ch === '"' || ch === '\'';
+}
+
 const CONTROL_ESCAPES: Record<string, string> = {
   a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v',
 };
@@ -60,10 +65,10 @@ class OpenStepParser {
         this.pos + 1 < this.input.length &&
         this.input[this.pos + 1] === '*'
       ) {
-        this.pos += 2;
-        const end = this.input.indexOf('*/', this.pos);
-        if (end === -1) throw new Error('Unterminated block comment');
-        this.pos = end + 2;
+        // Like CoreFoundation, a comment left open runs to the end of the
+        // input. That is only an error if something was still expected.
+        const end = this.input.indexOf('*/', this.pos + 2);
+        this.pos = end === -1 ? this.input.length : end + 2;
         continue;
       }
       if (
@@ -94,7 +99,7 @@ class OpenStepParser {
   }
 
   parseString(): string {
-    return this.input[this.pos] === '"' ? this.parseQuotedString() : this.parseUnquotedString();
+    return isQuote(this.input[this.pos]) ? this.parseQuotedString() : this.parseUnquotedString();
   }
 
   /**
@@ -155,8 +160,9 @@ class OpenStepParser {
       const key = this.parseKey();
       this.skipWhitespaceAndComments();
       let value: unknown;
-      if (!end && this.input[this.pos] === ';') {
-        // The strings file shorthand: `"key";` is `"key" = "key";`
+      if (this.input[this.pos] === ';') {
+        // Like CoreFoundation, in any dict `"key";` is short for `"key" = "key";`.
+        // It's mostly used in strings files.
         value = this.ops.fromPrimitive(key);
       } else {
         if (this.pos >= this.input.length || this.input[this.pos] !== '=')
@@ -240,8 +246,9 @@ class OpenStepParser {
     return length === bytes.length ? bytes : bytes.slice(0, length);
   }
 
+  /** A string in double or single quotes. Both take the same escapes. */
   parseQuotedString(): string {
-    this.pos++; // skip opening "
+    const quote = this.input[this.pos++];
     let result = '';
     while (this.pos < this.input.length) {
       const ch = this.input[this.pos];
@@ -252,7 +259,7 @@ class OpenStepParser {
         result += this.parseEscape();
         continue;
       }
-      if (ch === '"') {
+      if (ch === quote) {
         this.pos++;
         return result;
       }

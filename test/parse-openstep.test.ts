@@ -111,6 +111,90 @@ describe('parseOpenStep', () => {
     expect(parseOpenStep('// comment\n{ a = 1; }')).toEqual({ a: '1' });
   });
 
+  it('single-quoted strings', () => {
+    // plutil -convert json: {"k":"hello world"}
+    expect(parseOpenStep("{ k = 'hello world'; }")).toEqual({ k: 'hello world' });
+    // plutil: {"k k":"v"}
+    expect(parseOpenStep("{ 'k k' = v; }")).toEqual({ 'k k': 'v' });
+    // plutil: ["a\"b","a'b"]. Each kind of quote can hold the other.
+    expect(parseOpenStep(`('a"b', "a'b")`)).toEqual(['a"b', "a'b"]);
+    // plutil: ["a'b","a\"b",""]. \' and \" work in both kinds of quotes.
+    expect(parseOpenStep(`('a\\'b', 'a\\"b', '')`)).toEqual(["a'b", 'a"b', '']);
+    // plutil: ["éA\n\\"]. The same escapes as in double quotes.
+    expect(parseOpenStep("('\\U00e9\\101\\n\\\\')")).toEqual(['éA\n\\']);
+    // plutil -p: "abc"
+    expect(parseOpenStep("'abc'")).toBe('abc');
+    expect(parseOpenStep("{ d = { 'e' = ('f', <00>); }; }")).toEqual({
+      d: { e: ['f', new Uint8Array([0])] },
+    });
+  });
+
+  it('single-quoted string errors', () => {
+    // plutil rejects all of these: a string only ends at the quote it started with
+    expect(() => parseOpenStep(`('abc")`)).toThrow('Unterminated string');
+    expect(() => parseOpenStep(`("abc')`)).toThrow('Unterminated string');
+    expect(() => parseOpenStep("('a'b)")).toThrow("Expected ',' or ')'");
+    expect(() => parseOpenStep("'")).toThrow('Unterminated string');
+    // plutil accepts this one, but plist.js rejects __proto__ keys on purpose
+    expect(() => parseOpenStep("{ '__proto__' = x; }")).toThrow(/__proto__/);
+  });
+
+  it('key-only shorthand in any dict', () => {
+    // plutil -convert json: {"a":"a"}
+    expect(parseOpenStep('{a;}')).toEqual({ a: 'a' });
+    // plutil: {"a":"a","b":"c"}
+    expect(parseOpenStep('{ a ; b = c; }')).toEqual({ a: 'a', b: 'c' });
+    // plutil: {"x y":"x y","q":"q"}
+    expect(parseOpenStep(`{ "x y"; 'q'; }`)).toEqual({ 'x y': 'x y', q: 'q' });
+    // plutil: {"k":"a","b":"b"}
+    expect(parseOpenStep('{k = a;b;}')).toEqual({ k: 'a', b: 'b' });
+    // plutil: {"a":{"b":"b"}} and [{"a":"a"}]
+    expect(parseOpenStep('{ a = { b; }; }')).toEqual({ a: { b: 'b' } });
+    expect(parseOpenStep('({a;})')).toEqual([{ a: 'a' }]);
+    // plutil: {"a":{"b":"b","c":"d"}}
+    expect(parseOpenStep('"a" = { b; c = d; };')).toEqual({ a: { b: 'b', c: 'd' } });
+    // plutil: {"a":"a"}. A comment can come before the ;
+    expect(parseOpenStep('{ a /* c */ ; }')).toEqual({ a: 'a' });
+  });
+
+  it('key-only shorthand errors', () => {
+    // plutil rejects all of these
+    expect(() => parseOpenStep('(a;)')).toThrow("Expected ',' or ')'");
+    expect(() => parseOpenStep('{(a);}')).toThrow('Invalid plist dictionary key');
+    expect(() => parseOpenStep('{<00>;}')).toThrow('Invalid plist dictionary key');
+    expect(() => parseOpenStep('{a;')).toThrow('Unterminated dictionary');
+    expect(() => parseOpenStep('{a;;}')).toThrow();
+    // plutil accepts this one, but plist.js rejects __proto__ keys on purpose
+    expect(() => parseOpenStep('{__proto__;}')).toThrow(/__proto__/);
+  });
+
+  it('a block comment left open at the end of the input', () => {
+    // plutil -convert json: {"a":"b"}
+    expect(parseOpenStep('{a=b;} /* c')).toEqual({ a: 'b' });
+    // plutil: ["a"]
+    expect(parseOpenStep('(a) /*')).toEqual(['a']);
+    // plutil: {"a":"b"}
+    expect(parseOpenStep('{a=b;} /* x */ /* /* y')).toEqual({ a: 'b' });
+    // plutil: {"a":"b"} and {"a":"a"}
+    expect(parseOpenStep('"a" = "b"; /* x')).toEqual({ a: 'b' });
+    expect(parseOpenStep('a; /*')).toEqual({ a: 'a' });
+    // plutil -p: "a" and {length = 1, bytes = 0x00}
+    expect(parseOpenStep('"a" /*')).toBe('a');
+    expect(parseOpenStep('<00> /*')).toEqual(new Uint8Array([0]));
+    // plutil: {}
+    expect(parseOpenStep('/* only a comment')).toEqual({});
+    expect(parseOpenStep('/*')).toEqual({});
+  });
+
+  it('a block comment left open where more input is needed', () => {
+    // plutil rejects all of these
+    expect(() => parseOpenStep('{a=b; /* c')).toThrow('Unterminated dictionary');
+    expect(() => parseOpenStep('(a, /* x')).toThrow('Unexpected end of input');
+    expect(() => parseOpenStep('(a /* x')).toThrow('Unterminated array');
+    expect(() => parseOpenStep('{a = /* x')).toThrow('Unexpected end of input');
+    expect(() => parseOpenStep('"a" = /* x')).toThrow('Unexpected end of input');
+  });
+
   it('real-world defaults read output', () => {
     const input = readFileSync(
       join(__dirname, 'fixtures', 'defaults-read.openstep'),
@@ -137,7 +221,8 @@ describe('parseOpenStep', () => {
     });
 
     it('missing = in dict', () => {
-      expect(() => parseOpenStep('{ a ; }')).toThrow("Expected '='");
+      expect(() => parseOpenStep('{ a }')).toThrow("Expected '='");
+      expect(() => parseOpenStep('{ a b; }')).toThrow("Expected '='");
     });
 
     it('unterminated dict', () => {
@@ -186,6 +271,13 @@ describe('parseOpenStep', () => {
 
     it('key-only shorthand', () => {
       expect(parseOpenStep('"OK"; "Cancel" = "Annuler";')).toEqual({ OK: 'OK', Cancel: 'Annuler' });
+    });
+
+    it('single-quoted keys and values', () => {
+      // plutil -convert json: {"a":"b","c":"c"}
+      expect(parseOpenStep("/* x */ 'a' = 'b';\n'c';\n")).toEqual({ a: 'b', c: 'c' });
+      // plutil -p: "a" (a single string, not a strings file)
+      expect(parseOpenStep(" 'a' // c\n")).toBe('a');
     });
 
     it('only comments and whitespace', () => {
