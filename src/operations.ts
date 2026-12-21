@@ -156,7 +156,9 @@ export interface ParseOperations {
   /**
    * Adds an element to an array (`key` is the next index, starting at 0) or
    * a property to a dict (`key` is a string, never `__proto__`). A dict key
-   * may repeat when the plist has duplicate keys, and the last value wins.
+   * may repeat when an XML or OpenStep plist has duplicate keys, and the
+   * last value wins. In a binary plist the first value wins, like
+   * CoreFoundation, and `set` is only called for the first one.
    * The default creates own data properties, so a setter on a polluted
    * `Object.prototype` never runs.
    */
