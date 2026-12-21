@@ -1,3 +1,4 @@
+import { encodeBase64 } from './base64.js';
 import { isUint8Array } from './is.js';
 
 export interface JsonReplacerOptions {
@@ -18,18 +19,6 @@ export interface JsonReplacerOptions {
 type JsonReplacer = (this: unknown, key: string, value: unknown) => unknown;
 
 const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
-
-/**
- * Encode bytes as base64 in chunks, so large data doesn't build the binary
- * string one character at a time or overflow the argument limit.
- */
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[]);
-  }
-  return btoa(binary);
-}
 
 /**
  * Creates a replacer for `JSON.stringify()` that can write any plist value:
@@ -57,13 +46,13 @@ export function createJsonReplacer(opts: JsonReplacerOptions = {}): JsonReplacer
       return bigint === 'number' ? rawJSON!(String(value)) : String(value);
     }
     if (typeof value === 'object' && value !== null) {
-      if (isUint8Array(value)) return toBase64(value);
+      if (isUint8Array(value)) return encodeBase64(value);
       // JSON.stringify() calls toJSON() before the replacer, and a Node.js
       // Buffer's toJSON() returns { type: 'Buffer', data: [...] }. Look at the
       // original value on the holder to catch that.
       if (!Array.isArray(value) && typeof this === 'object' && this !== null) {
         const original = (this as Record<string, unknown>)[key];
-        if (original !== value && isUint8Array(original)) return toBase64(original);
+        if (original !== value && isUint8Array(original)) return encodeBase64(original);
       }
     }
     return value;

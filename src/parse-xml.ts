@@ -5,18 +5,8 @@ import { type ParseOperations, defaultParseOperations, mergeOperations } from '.
 import { parseXmlDate } from './xml-date.js';
 import { parseXmlReal } from './xml-real.js';
 import { parseXmlInteger } from './xml-integer.js';
-
-/**
- * Decode a base64 string into a Uint8Array.
- */
-function base64ToUint8Array(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
+import { decodeBase64 } from './base64.js';
+import { assertSafeKey } from './safe-key.js';
 
 const TEXT_NODE = 3;
 const CDATA_NODE = 4;
@@ -42,11 +32,19 @@ function shouldIgnoreNode(node: Node): boolean {
  * @see https://github.com/TooTallNate/plist.js/issues/66
  */
 function isEmptyNode(node: Node): boolean {
-  if (!node.childNodes || node.childNodes.length === 0) {
-    return true;
-  } else {
-    return false;
+  return !node.childNodes || node.childNodes.length === 0;
+}
+
+/** The text and CDATA inside `node`, joined */
+function textOf(node: Node): string {
+  let text = '';
+  for (let i = 0; i < node.childNodes.length; i++) {
+    const type = node.childNodes[i].nodeType;
+    if (type === TEXT_NODE || type === CDATA_NODE) {
+      text += node.childNodes[i].nodeValue;
+    }
   }
+  return text;
 }
 
 function invariant(test: boolean, message: string): asserts test {
@@ -108,15 +106,36 @@ export interface ParseOptions {
   operations?: Partial<ParseOperations>;
 }
 
+/** The overloads of `parse()`, shared by the Node and browser builds */
+export interface ParseFunction {
+  /**
+   * Parses a Plist XML string. Returns an Object.
+   *
+   * @param xml - the XML String to decode
+   * @returns the decoded value from the Plist XML
+   */
+  (xml: string | Uint8Array | ArrayBuffer, opts: ParseOptions & { operations: Partial<ParseOperations> }): unknown;
+  (xml: string | Uint8Array | ArrayBuffer, opts: ParseOptions & { bigint: false }): PlistValueWithoutBigInt;
+  (xml: string | Uint8Array | ArrayBuffer, opts?: ParseOptions): PlistValue;
+}
+
 /** Parses an XML string into a DOM `Document` */
 export type XmlParser = (xml: string) => { documentElement: unknown };
 
 /**
- * The shared implementation of `parse()` and the browser `parse()`, which
- * differ only in the DOM parser. Detects the format and returns the value
- * created through the parse operations.
+ * Create `parse()` for a DOM parser. The Node and browser `parse()` only
+ * differ in the DOM parser.
  */
-export function parseDocument(
+export function createParse(parseXml: XmlParser): ParseFunction {
+  return ((xml: string | Uint8Array | ArrayBuffer, opts?: ParseOptions) =>
+    parseDocument(xml, opts, parseXml)) as ParseFunction;
+}
+
+/**
+ * Detect the format and return the value created through the parse
+ * operations.
+ */
+function parseDocument(
   xml: string | Uint8Array | ArrayBuffer,
   opts: ParseOptions | undefined,
   parseXml: XmlParser,
@@ -151,8 +170,8 @@ export function parseDocument(
   const doc = parseXml(xml as string);
   const root = doc.documentElement as Node | null;
   invariant(
-    root !== null && root.nodeName === "plist",
-    "malformed document. First element should be <plist>",
+    root !== null && root.nodeName === 'plist',
+    'malformed document. First element should be <plist>',
   );
   return new XmlPlistParser(bigint, mergeOperations(defaultParseOperations, operations)).parsePlist(root);
 }
@@ -187,120 +206,98 @@ class XmlPlistParser {
   /** The text of a <key>, validated host-side */
   parseKey(node: Node): string {
     if (isEmptyNode(node)) {
-      return "";
+      return '';
     }
 
-    invariant(
-      node.childNodes[0].nodeValue !== "__proto__",
-      "__proto__ keys can lead to prototype pollution. More details on CVE-2022-22912",
-    );
-
-    return node.childNodes[0].nodeValue as string;
+    const key = node.childNodes[0].nodeValue as string;
+    assertSafeKey(key);
+    return key;
   }
 
   parseNode(node: Node): unknown {
     const ops = this.ops;
-    if (node.nodeName === "plist") {
+    if (node.nodeName === 'plist') {
       // a nested <plist> is an array of its children
-      const new_arr = ops.createArray();
+      const array = ops.createArray();
       let length = 0;
       for (let i = 0; i < node.childNodes.length; i++) {
         if (!shouldIgnoreNode(node.childNodes[i])) {
-          ops.set(new_arr, length++, this.parseNode(node.childNodes[i]));
+          ops.set(array, length++, this.parseNode(node.childNodes[i]));
         }
       }
-      return new_arr;
-    } else if (node.nodeName === "dict") {
-      const new_obj = ops.createDict();
+      return array;
+    } else if (node.nodeName === 'dict') {
+      const dict = ops.createDict();
       let key: string | null = null;
       let counter = 0;
       if (isEmptyNode(node)) {
-        return new_obj;
+        return dict;
       }
       for (let i = 0; i < node.childNodes.length; i++) {
         if (shouldIgnoreNode(node.childNodes[i])) continue;
         if (counter % 2 === 0) {
           invariant(
-            node.childNodes[i].nodeName === "key",
-            "Missing key while parsing <dict/>.",
+            node.childNodes[i].nodeName === 'key',
+            'Missing key while parsing <dict/>.',
           );
           key = this.parseKey(node.childNodes[i]);
         } else {
           invariant(
-            node.childNodes[i].nodeName !== "key",
-            "Unexpected <key> while parsing <dict/>. Keys and values must alternate.",
+            node.childNodes[i].nodeName !== 'key',
+            'Unexpected <key> while parsing <dict/>. Keys and values must alternate.',
           );
-          ops.set(new_obj, key!, this.parseNode(node.childNodes[i]));
+          ops.set(dict, key!, this.parseNode(node.childNodes[i]));
         }
         counter += 1;
       }
       // Like CoreFoundation's parseDictTag(), every key needs a value
       invariant(counter % 2 === 0, `Value missing for key ${JSON.stringify(key)} inside <dict/>.`);
 
-      return new_obj;
-    } else if (node.nodeName === "array") {
-      const new_arr = ops.createArray();
+      return dict;
+    } else if (node.nodeName === 'array') {
+      const array = ops.createArray();
       if (isEmptyNode(node)) {
-        return new_arr;
+        return array;
       }
       let length = 0;
       for (let i = 0; i < node.childNodes.length; i++) {
         const child = node.childNodes[i];
         // <null/> is skipped in arrays
-        if (!shouldIgnoreNode(child) && child.nodeName !== "null") {
-          ops.set(new_arr, length++, this.parseNode(child));
+        if (!shouldIgnoreNode(child) && child.nodeName !== 'null') {
+          ops.set(array, length++, this.parseNode(child));
         }
       }
-      return new_arr;
-    } else if (node.nodeName === "key") {
+      return array;
+    } else if (node.nodeName === 'key') {
       return ops.fromPrimitive(this.parseKey(node));
-    } else if (node.nodeName === "string") {
-      let res = "";
-      if (isEmptyNode(node)) {
-        return ops.fromPrimitive(res);
-      }
-      for (let i = 0; i < node.childNodes.length; i++) {
-        const type = node.childNodes[i].nodeType;
-        if (type === TEXT_NODE || type === CDATA_NODE) {
-          res += node.childNodes[i].nodeValue;
-        }
-      }
-      return ops.fromPrimitive(res);
-    } else if (node.nodeName === "integer") {
+    } else if (node.nodeName === 'string') {
+      return ops.fromPrimitive(isEmptyNode(node) ? '' : textOf(node));
+    } else if (node.nodeName === 'integer') {
       invariant(!isEmptyNode(node), 'Cannot parse "" as integer.');
       return ops.fromPrimitive(parseXmlInteger(node.childNodes[0].nodeValue ?? '', this.bigint));
-    } else if (node.nodeName === "real") {
+    } else if (node.nodeName === 'real') {
       invariant(!isEmptyNode(node), 'Cannot parse "" as real.');
-      let res = "";
-      for (let i = 0; i < node.childNodes.length; i++) {
-        const type = node.childNodes[i].nodeType;
-        if (type === TEXT_NODE || type === CDATA_NODE) {
-          res += node.childNodes[i].nodeValue;
-        }
-      }
-      return ops.fromPrimitive(parseXmlReal(res));
-    } else if (node.nodeName === "data") {
-      let res = "";
-      if (isEmptyNode(node)) {
-        return ops.createData(base64ToUint8Array(res));
-      }
+      return ops.fromPrimitive(parseXmlReal(textOf(node)));
+    } else if (node.nodeName === 'data') {
+      // only text nodes, without whitespace
+      let base64 = '';
       for (let i = 0; i < node.childNodes.length; i++) {
         if (node.childNodes[i].nodeType === TEXT_NODE) {
-          res += node.childNodes[i].nodeValue!.replace(/\s+/g, "");
+          base64 += node.childNodes[i].nodeValue!.replace(/\s+/g, '');
         }
       }
-      return ops.createData(base64ToUint8Array(res));
-    } else if (node.nodeName === "date") {
+      return ops.createData(decodeBase64(base64));
+    } else if (node.nodeName === 'date') {
       invariant(!isEmptyNode(node), 'Cannot parse "" as Date.');
       return ops.createDate(parseXmlDate(node.textContent ?? ''));
-    } else if (node.nodeName === "null") {
+    } else if (node.nodeName === 'null') {
       return ops.fromPrimitive(null);
-    } else if (node.nodeName === "true") {
+    } else if (node.nodeName === 'true') {
       return ops.fromPrimitive(true);
-    } else if (node.nodeName === "false") {
+    } else if (node.nodeName === 'false') {
       return ops.fromPrimitive(false);
     } else {
-      throw new Error("Invalid PLIST tag " + node.nodeName);
+      throw new Error('Invalid PLIST tag ' + node.nodeName);
     }
   }
 }

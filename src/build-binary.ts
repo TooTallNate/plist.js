@@ -1,14 +1,10 @@
 import type { PlistValue } from './parse.js';
+import { BPLIST_MAGIC, EPOCH_2001 } from './bplist.js';
+import { isIntegerInRange, isIntegerNumber } from './integer.js';
 import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
-const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
-
-function writeSizedInt(
-  view: DataView,
-  offset: number,
-  size: number,
-  value: number,
-) {
+/** Write an unsigned 1, 2 or 4 byte big-endian int */
+function writeSizedInt(view: DataView, offset: number, size: number, value: number): void {
   switch (size) {
     case 1:
       view.setUint8(offset, value);
@@ -22,27 +18,23 @@ function writeSizedInt(
   }
 }
 
-function withSizeHeader(
-  typeNibble: number,
-  size: number,
-  payload: Uint8Array,
-): Uint8Array {
+/**
+ * Prefix `payload` with an object marker for `typeNibble`. A size below 15
+ * goes in the marker; a larger one follows it as an int object.
+ */
+function withSizeHeader(typeNibble: number, size: number, payload: Uint8Array): Uint8Array {
   if (size < 15) {
     const buf = new Uint8Array(1 + payload.length);
     buf[0] = (typeNibble << 4) | size;
     buf.set(payload, 1);
     return buf;
   }
-  const pow =
-    size <= 0xff ? 0 : size <= 0xffff ? 1 : 2;
+  const pow = size <= 0xff ? 0 : size <= 0xffff ? 1 : 2;
   const sizeBytes = 1 << pow;
   const buf = new Uint8Array(1 + 1 + sizeBytes + payload.length);
-  const v = new DataView(buf.buffer);
   buf[0] = (typeNibble << 4) | 0x0f;
   buf[1] = 0x10 | pow;
-  if (sizeBytes === 1) v.setUint8(2, size);
-  else if (sizeBytes === 2) v.setUint16(2, size);
-  else v.setUint32(2, size);
+  writeSizedInt(new DataView(buf.buffer), 2, sizeBytes, size);
   buf.set(payload, 2 + sizeBytes);
   return buf;
 }
@@ -162,7 +154,7 @@ function flattenObjects(root: unknown, ops: Readonly<BuildOperations>): ObjEntry
  * up to 2^64 - 1 as a 16 byte int.
  */
 function serializeInteger(value: bigint): Uint8Array {
-  if (value < -(1n << 63n) || value >= 1n << 64n) {
+  if (!isIntegerInRange(value)) {
     throw new RangeError(`Integer ${value} does not fit in a binary plist int`);
   }
   const pow =
@@ -183,10 +175,7 @@ function serializeInteger(value: bigint): Uint8Array {
   return buf;
 }
 
-function serializeObject(
-  entry: ObjEntry,
-  refSize: number,
-): Uint8Array {
+function serializeObject(entry: ObjEntry, refSize: number): Uint8Array {
   if (entry.kind === 'date') {
     const buf = new Uint8Array(9);
     const v = new DataView(buf.buffer);
@@ -214,11 +203,8 @@ function serializeObject(
     const uid = entry.uid;
     const size = uid <= 0xff ? 1 : uid <= 0xffff ? 2 : 4;
     const buf = new Uint8Array(1 + size);
-    const v = new DataView(buf.buffer);
     buf[0] = 0x80 | (size - 1);
-    if (size === 1) v.setUint8(1, uid);
-    else if (size === 2) v.setUint16(1, uid);
-    else v.setUint32(1, uid);
+    writeSizedInt(new DataView(buf.buffer), 1, size, uid);
     return buf;
   }
 
@@ -249,7 +235,7 @@ function serializeObject(
   if (typeof val === 'number') {
     // Integers that fit the 64-bit int types stay integers; anything else
     // (fractions, NaN, Infinity, |x| beyond 64 bits) is written as a real
-    if (Number.isInteger(val) && val >= -(2 ** 63) && val < 2 ** 64) {
+    if (isIntegerNumber(val)) {
       return serializeInteger(BigInt(val));
     }
     // Float64
@@ -283,7 +269,7 @@ function serializeObject(
     return withSizeHeader(0x6, val.length, payload);
   }
 
-  throw new TypeError("Unexpected plist value");
+  throw new TypeError('Unexpected plist value');
 }
 
 export interface BuildBinaryOptions {
@@ -305,8 +291,7 @@ export function buildBinary(value: unknown, opts?: BuildBinaryOptions): Uint8Arr
   const entries = flattenObjects(value, mergeOperations(defaultBuildOperations, opts?.operations));
   // CoreFoundation needs the object count itself to fit in a ref, so 256
   // objects already need 2-byte refs. plistlib picks the size the same way.
-  const objectRefSize =
-    entries.length < 256 ? 1 : entries.length < 65536 ? 2 : 4;
+  const objectRefSize = entries.length < 256 ? 1 : entries.length < 65536 ? 2 : 4;
 
   // Serialize each object
   const serialized: Uint8Array[] = [];
@@ -323,18 +308,14 @@ export function buildBinary(value: unknown, opts?: BuildBinaryOptions): Uint8Arr
   }
   const offsetTableOffset = currentOffset;
 
-  const maxOffset = offsetTableOffset;
-  const offsetSize =
-    maxOffset <= 0xff ? 1 : maxOffset <= 0xffff ? 2 : 4;
+  const offsetSize = offsetTableOffset <= 0xff ? 1 : offsetTableOffset <= 0xffff ? 2 : 4;
 
-  const totalSize =
-    offsetTableOffset + entries.length * offsetSize + 32;
+  const totalSize = offsetTableOffset + entries.length * offsetSize + 32;
   const buf = new Uint8Array(totalSize);
   const view = new DataView(buf.buffer);
 
   // Header
-  const header = 'bplist00';
-  for (let i = 0; i < 8; i++) buf[i] = header.charCodeAt(i);
+  for (let i = 0; i < 8; i++) buf[i] = BPLIST_MAGIC.charCodeAt(i);
 
   // Objects
   let pos = 8;
