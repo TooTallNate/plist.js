@@ -1,13 +1,8 @@
 import type { ParseOptions, PlistValue, PlistValueWithoutBigInt } from './parse-xml.js';
+import { BPLIST_MAGIC, EPOCH_2001 } from './bplist.js';
+import { toIntegerResult } from './integer.js';
+import { assertSafeKey } from './safe-key.js';
 import { type ParseOperations, defaultParseOperations, mergeOperations } from './operations.js';
-
-// With `bigint` (the default), integers that don't fit a safe `number` stay exact
-function asSafeNumber(value: bigint, bigint: boolean): number | bigint {
-  const number = Number(value);
-  return bigint && !Number.isSafeInteger(number) ? value : number;
-}
-
-const EPOCH_2001 = 978307200000; // ms between 1970-01-01 and 2001-01-01
 
 function readSizedInt(view: DataView, offset: number, size: number): number {
   switch (size) {
@@ -49,7 +44,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
 
   // Validate header
   const header = String.fromCharCode(...data.subarray(0, 8));
-  if (header !== 'bplist00') {
+  if (header !== BPLIST_MAGIC) {
     throw new Error('Invalid binary plist: bad magic');
   }
 
@@ -190,11 +185,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
     }
     readHeader(objOffset, marker);
     const key = readString(objOffset, type, headerEnd, headerSize);
-    if (key === '__proto__') {
-      throw new Error(
-        '__proto__ keys can lead to prototype pollution. More details on CVE-2022-22912'
-      );
-    }
+    assertSafeKey(key);
     return key;
   }
 
@@ -240,14 +231,14 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
           return ops.fromPrimitive(readSizedInt(view, offset, byteCount));
         }
         if (byteCount === 8) {
-          return ops.fromPrimitive(asSafeNumber(view.getBigInt64(offset), bigint));
+          return ops.fromPrimitive(toIntegerResult(view.getBigInt64(offset), bigint));
         }
         if (byteCount === 16) {
           // Written for values from 2^63 up to 2^64 - 1 (CoreFoundation,
           // plistlib); read as a signed 128 bit int like they do
           const hi = view.getBigInt64(offset);
           const lo = view.getBigUint64(offset + 8);
-          return ops.fromPrimitive(asSafeNumber((hi << 64n) | lo, bigint));
+          return ops.fromPrimitive(toIntegerResult((hi << 64n) | lo, bigint));
         }
         throw new Error(`Unsupported int size: ${byteCount}`);
       }

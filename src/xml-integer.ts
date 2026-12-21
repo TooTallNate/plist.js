@@ -1,7 +1,4 @@
-// CoreFoundation and the binary format only hold 64-bit integers: signed
-// from -2^63, plus unsigned values up to 2^64 - 1.
-const MIN_INTEGER = -(2n ** 63n);
-const MAX_INTEGER = 2n ** 64n - 1n;
+import { isIntegerInRange, toIntegerResult } from './integer.js';
 
 // 2^64 - 1 has 20 digits, so a longer value (after leading zeros) can never
 // be in range. Checking the length first keeps attacker-sized input away from
@@ -48,11 +45,10 @@ export function parseXmlInteger(text: string, bigint: boolean): number | bigint 
   }
   const magnitude = BigInt(hex ? `0x${digits}` : digits);
   const value = sign === '-' ? -magnitude : magnitude;
-  if (value < MIN_INTEGER || value > MAX_INTEGER) {
+  if (!isIntegerInRange(value)) {
     throw new Error('Integer overflow: <integer> is outside the 64-bit range');
   }
-  const number = Number(value);
-  return !bigint || Number.isSafeInteger(number) ? number : value;
+  return toIntegerResult(value, bigint);
 }
 
 /**
@@ -62,7 +58,7 @@ export function parseXmlInteger(text: string, bigint: boolean): number | bigint 
  * without losing digits.
  */
 export function formatXmlInteger(value: bigint): string {
-  if (value < MIN_INTEGER || value > MAX_INTEGER) {
+  if (!isIntegerInRange(value)) {
     throw new RangeError(`Integer ${value} does not fit in a plist <integer>`);
   }
   return value.toString();
