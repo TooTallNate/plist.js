@@ -1,5 +1,6 @@
 import type { PlistValue } from './parse.browser.js';
 import { formatXmlDate } from './xml-date.js';
+import { formatXmlInteger } from './xml-integer.js';
 import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 /**
@@ -81,7 +82,7 @@ export function build(obj: unknown, opts?: BuildOptions): string {
         return;
       }
       case 'bigint':
-        emit(depth, '<integer>' + String(ops.toPrimitive(value)) + '</integer>');
+        emit(depth, '<integer>' + formatXmlInteger(ops.toPrimitive(value) as bigint) + '</integer>');
         return;
       case 'boolean':
         emit(depth, ops.toPrimitive(value) ? '<true/>' : '<false/>');
