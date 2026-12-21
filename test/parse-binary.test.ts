@@ -436,3 +436,271 @@ describe('fixture files', () => {
 		});
 	});
 });
+
+// Files Apple's CoreFoundation reads, built byte by byte. Each comment gives
+// what macOS 27 `plutil -convert json -r -o - f` (or `plutil -p f` for
+// values JSON can't hold) prints for the file, or `plutil -lint` if it fails.
+describe('CoreFoundation compatibility', () => {
+	const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g)!, (b) => parseInt(b, 16));
+
+	describe('duplicate dict keys keep the first value', () => {
+		it('when both keys are the same object', () => {
+			// {A: 1, A: 2} with one shared key ref; plutil: {"A":1}
+			const plist = fromHex(
+				'62706c6973743030d201010203514110011002080d0f1100000000000001010000000000000004000000000000000000' +
+				'00000000000013',
+			);
+			expect(parseBinary(plist)).toEqual({ A: 1 });
+		});
+
+		it('when the keys are separate equal strings', () => {
+			// {A: 1, A: 2} with two "A" key objects; plutil: {"A":1}
+			const plist = fromHex(
+				'62706c6973743030d2010203045141514110011002080d0f111300000000000001010000000000000005000000000000' +
+				'00000000000000000015',
+			);
+			expect(parseBinary(plist)).toEqual({ A: 1 });
+		});
+
+		it('when one key is ASCII and the other UTF-16', () => {
+			// {A: 1, A: 2}, the second "A" as UTF-16; plutil: {"A":1}
+			const plist = fromHex(
+				'62706c6973743030d201020304514161004110011002080d0f1214000000000000010100000000000000050000000000' +
+				'0000000000000000000016',
+			);
+			expect(parseBinary(plist)).toEqual({ A: 1 });
+		});
+
+		it('and keep the key order and other keys', () => {
+			// {A: 1, B: 2, A: 3}; plutil: {"A":1,"B":2}
+			const plist = fromHex(
+				'62706c6973743030d301020103040551415142100110021003080f111315170000000000000101000000000000000600' +
+				'000000000000000000000000000019',
+			);
+			const result = parseBinary(plist);
+			expect(result).toEqual({ A: 1, B: 2 });
+			expect(Object.keys(result as object)).toEqual(['A', 'B']);
+		});
+
+		it('and only pass the first value to operations.set()', () => {
+			const plist = fromHex(
+				'62706c6973743030d201010203514110011002080d0f1100000000000001010000000000000004000000000000000000' +
+				'00000000000013',
+			);
+			const calls: unknown[] = [];
+			const result = parseBinary(plist, {
+				operations: { set: (target, key, value) => { calls.push([key, value]); target[key] = value; } },
+			});
+			expect(result).toEqual({ A: 1 });
+			expect(calls).toEqual([['A', 1]]);
+		});
+
+		it('but still parse and reject an invalid later value', () => {
+			// {A: 1, A: <array containing the dict>}; plutil -lint: fails
+			const plist = fromHex(
+				'62706c6973743030d20101020351411001a100080d0f1100000000000001010000000000000004000000000000000000' +
+				'00000000000013',
+			);
+			expect(() => parseBinary(plist)).toThrow(/circular/);
+		});
+	});
+
+	describe('16-byte ints are unsigned and only the low 8 bytes count', () => {
+		it.each([
+			// plutil -p: 18446744073709551615
+			['ffffffffffffffffffffffffffffffff', 2n ** 64n - 1n],
+			// plutil -p: 0
+			['00000000000000010000000000000000', 0],
+			// plutil -p: 5
+			['80000000000000000000000000000005', 5],
+			// plutil -p: 9223372036854775808 (as written by CoreFoundation, plistlib and buildBinary())
+			['00000000000000008000000000000000', 2n ** 63n],
+		])('14 %s', (int, expected) => {
+			const plist = fromHex(
+				`62706c697374303014${int}080000000000000101000000000000000100000000000000000000000000000019`,
+			);
+			expect(parseBinary(plist)).toBe(expected);
+		});
+
+		it('still round-trips 2^63 up to 2^64 - 1', () => {
+			// plutil -convert json -r reads this buildBinary() output as the same values
+			const values = [2n ** 63n, 2n ** 63n + 1n, 2n ** 64n - 1n, -(2n ** 63n), -1];
+			const plist = buildBinary(values);
+			expect([...plist.subarray(0, 8)].map((c) => String.fromCharCode(c)).join('')).toBe('bplist00');
+			expect(parseBinary(plist)).toEqual(values);
+		});
+	});
+
+	describe('header', () => {
+		// ["A"] behind a header from `bplist0` plus `version`
+		const withVersion = (version: string) => fromHex(
+			`62706c69737430${version}a1015141080a000000000000010100000000000000020000000000000000000000000000000c`,
+		);
+
+		// plutil: ["A"] for each
+		it.each(['30', '31', '58', '00', 'ff'])('accepts bplist0 followed by 0x%s', (version) => {
+			expect(parseBinary(withVersion(version))).toEqual(['A']);
+			expect(parse(withVersion(version))).toEqual(['A']);
+		});
+
+		it('still rejects bplist1x', () => {
+			// bplist10; plutil -lint: fails
+			const plist = withVersion('30');
+			plist[6] = 0x31;
+			expect(() => parseBinary(plist)).toThrow(/bad magic/);
+		});
+	});
+
+	describe('trailer int sizes other than 1, 2, 4 and 8', () => {
+		it('accepts a 3-byte object ref size', () => {
+			// plutil: ["A"]
+			const plist = fromHex(
+				'62706c6973743030a10000015141080c000000000000010300000000000000020000000000000000000000000000000e',
+			);
+			expect(parseBinary(plist)).toEqual(['A']);
+		});
+
+		it('accepts a 3-byte offset size', () => {
+			// plutil: ["A"]
+			const plist = fromHex(
+				'62706c6973743030a101514100000800000a000000000000030100000000000000020000000000000000000000000000' +
+				'000c',
+			);
+			expect(parseBinary(plist)).toEqual(['A']);
+		});
+
+		it('reads only the low 8 bytes of a 9-byte object ref', () => {
+			// The ref is ff 00..01; plutil: ["A"]
+			const plist = fromHex(
+				'62706c6973743030a1ff0000000000000001514108120000000000000109000000000000000200000000000000000000' +
+				'000000000014',
+			);
+			expect(parseBinary(plist)).toEqual(['A']);
+		});
+
+		it('reads only the low 8 bytes of a 9-byte offset', () => {
+			// The offsets are ff 00..08 and ff 00..0a; plutil: ["A"]
+			const plist = fromHex(
+				'62706c6973743030a1015141ff0000000000000008ff000000000000000a000000000000090100000000000000020000' +
+				'000000000000000000000000000c',
+			);
+			expect(parseBinary(plist)).toEqual(['A']);
+		});
+
+		it('still rejects a size of 0', () => {
+			// plutil -lint: fails
+			const plist = fromHex(
+				'62706c6973743030a1015141080a000000000000000100000000000000020000000000000000000000000000000c',
+			);
+			expect(() => parseBinary(plist)).toThrow(/bad trailer int size/);
+		});
+	});
+
+	describe('lengths wider than 8 bytes', () => {
+		it('reads a 16-byte array count from its low 8 bytes', () => {
+			// Count ff 00..01; plutil: ["A"]
+			const plist = fromHex(
+				'62706c6973743030af14ff000000000000000000000000000001015141081b0000000000000101000000000000000200' +
+				'00000000000000000000000000001d',
+			);
+			expect(parseBinary(plist)).toEqual(['A']);
+		});
+
+		it('reads a 16-byte string length', () => {
+			// plutil -p: "A"
+			const plist = fromHex(
+				'62706c69737430305f140000000000000000000000000000000141080000000000000101000000000000000100000000' +
+				'00000000000000000000001b',
+			);
+			expect(parseBinary(plist)).toBe('A');
+		});
+
+		it('reads a 16-byte data length', () => {
+			// plutil -p: {length = 2, bytes = 0xdead}
+			const plist = fromHex(
+				'62706c69737430304f1400000000000000000000000000000002dead0800000000000001010000000000000001000000' +
+				'0000000000000000000000001c',
+			);
+			expect([...(parseBinary(plist) as Uint8Array)]).toEqual([0xde, 0xad]);
+		});
+
+		it('reads a 16-byte dict count', () => {
+			// plutil: {"A":7}
+			const plist = fromHex(
+				'62706c6973743030df1400000000000000000000000000000001010251411007081c1e00000000000001010000000000' +
+				'00000300000000000000000000000000000020',
+			);
+			expect(parseBinary(plist)).toEqual({ A: 7 });
+		});
+
+		// An array of one "A" whose count is a `width`-byte int, 2-byte offsets
+		function arrayWithCountWidth(width: number): Uint8Array {
+			const count = new Array(width).fill(0);
+			count[width - 1] = 1;
+			const body = [0xaf, 0x10 | Math.log2(width), ...count, 1, 0x51, 0x41];
+			const tableOffset = 8 + body.length;
+			const u16 = (n: number) => [n >> 8, n & 0xff];
+			return new Uint8Array([
+				...[...'bplist00'].map((c) => c.charCodeAt(0)), ...body, ...u16(8), ...u16(tableOffset - 2),
+				0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u16(tableOffset),
+			]);
+		}
+
+		it.each([32, 64, 128])('reads a %i-byte array count', (width) => {
+			// plutil: ["A"] for each
+			expect(parseBinary(arrayWithCountWidth(width))).toEqual(['A']);
+		});
+
+		it('rejects a 256-byte or wider length', () => {
+			// plutil: [] (CoreFoundation keeps the width in 8 bits, so 256
+			// wraps to 0 and the count reads as 0); not emulated
+			expect(() => parseBinary(arrayWithCountWidth(256))).toThrow(/Unsupported int size: 256/);
+		});
+
+		it('rejects a length int extending past the object area', () => {
+			// An array whose 128-byte count has only 64 bytes before the offset
+			// table; plutil -lint: fails
+			const plist = fromHex(
+				'62706c6973743030af170000000000000000000000000000000000000000000000000000000000000000000000000000' +
+				'000000000000000000000000000000000000000000000000000008000000000000010100000000000000010000000000' +
+				'000000000000000000004a',
+			);
+			expect(() => parseBinary(plist)).toThrow(/past object area/);
+		});
+	});
+
+	describe('UIDs wider than 8 bytes', () => {
+		it('reads a 9-byte UID from its low 8 bytes', () => {
+			// 01 00..05; plutil -p: <CFKeyedArchiverUID>{value = 5}
+			const plist = fromHex(
+				'62706c697374303088010000000000000005080000000000000101000000000000000100000000000000000000000000' +
+				'000012',
+			);
+			expect(parseBinary(plist)).toEqual({ 'CF$UID': 5 });
+		});
+
+		it('reads a 16-byte UID up to UINT32_MAX', () => {
+			// ff 00..00 ffffffff; plutil -p: <CFKeyedArchiverUID>{value = 4294967295}
+			const plist = fromHex(
+				'62706c69737430308fff0000000000000000000000ffffffff0800000000000001010000000000000001000000000000' +
+				'00000000000000000019',
+			);
+			expect(parseBinary(plist)).toEqual({ 'CF$UID': 0xffffffff });
+		});
+
+		it('still rejects a UID whose low 8 bytes exceed 32 bits', () => {
+			// 9 bytes, low 8 bytes = 2^32; plutil -lint: fails
+			const plist9 = fromHex(
+				'62706c697374303088000000000100000000080000000000000101000000000000000100000000000000000000000000' +
+				'000012',
+			);
+			expect(() => parseBinary(plist9)).toThrow(/exceeds 32 bits/);
+			// 16 bytes, low 8 bytes = 2^56; plutil -lint: fails
+			const plist16 = fromHex(
+				'62706c69737430308f000000000000000001000000000000000800000000000001010000000000000001000000000000' +
+				'00000000000000000019',
+			);
+			expect(() => parseBinary(plist16)).toThrow(/exceeds 32 bits/);
+		});
+	});
+});
