@@ -27,6 +27,17 @@ describe('parseOpenStep', () => {
     expect(result[1]).toBe(0x1f);
   });
 
+  it('data: empty, uppercase and whitespace between bytes', () => {
+    expect(parseOpenStep('<>')).toEqual(new Uint8Array(0));
+    expect(parseOpenStep('< >')).toEqual(new Uint8Array(0));
+    expect(parseOpenStep('<ABcd Ef>')).toEqual(new Uint8Array([0xab, 0xcd, 0xef]));
+    expect(parseOpenStep('<\n\t01\r\n02 \u2028 03\u2029>')).toEqual(new Uint8Array([1, 2, 3]));
+    // The result is exactly sized, not a view of a larger buffer
+    const result = parseOpenStep('<01 02 03 04>') as Uint8Array;
+    expect(result.byteLength).toBe(4);
+    expect(result.buffer.byteLength).toBe(4);
+  });
+
   it('data hex pairs', () => {
     const result = parseOpenStep('<0a3f>') as Uint8Array;
     expect(result[0]).toBe(0x0a);
@@ -84,6 +95,14 @@ describe('parseOpenStep', () => {
     expect(parseOpenStep('"tab\\there"')).toBe('tab\there');
   });
 
+  it('quoted string with numeric and control escapes', () => {
+    expect(parseOpenStep('"Cr\\U00ebwyd \\Ud83d\\Ude00 \\U41"')).toBe('Crëwyd 😀 A');
+    expect(parseOpenStep('"\\a\\b\\f\\v"')).toBe('\x07\b\f\v');
+    expect(parseOpenStep('"\\033[H \\0 \\1012"')).toBe('\x1b[H \0 A2');
+    // octal codes are NeXTSTEP characters
+    expect(parseOpenStep('"\\335t\\335"')).toBe('été');
+  });
+
   it('block comments', () => {
     expect(parseOpenStep('/* comment */ { a = 1; }')).toEqual({ a: '1' });
   });
@@ -129,8 +148,68 @@ describe('parseOpenStep', () => {
       expect(() => parseOpenStep('(a, b')).toThrow('Unterminated array');
     });
 
+    it('data with characters that are not hex digits', () => {
+      // These used to become zero bytes: <zzzz> parsed as 00 00
+      expect(() => parseOpenStep('<zzzz>')).toThrow('invalid hex digit');
+      expect(() => parseOpenStep('<a3 qq ff>')).toThrow('invalid hex digit');
+      expect(() => parseOpenStep('<0x12>')).toThrow();
+      expect(() => parseOpenStep('{ d = <a3-ff>; }')).toThrow('position 9');
+    });
+
+    it('data with an uneven number of hex digits', () => {
+      // These used to drop the trailing digit: <a3f> parsed as a3
+      expect(() => parseOpenStep('<a3f>')).toThrow('uneven number of hex digits');
+      expect(() => parseOpenStep('<f>')).toThrow('uneven number of hex digits');
+      // Like CoreFoundation, a byte's two digits must be adjacent
+      expect(() => parseOpenStep('<a 3>')).toThrow('uneven number of hex digits');
+    });
+
     it('unterminated data', () => {
       expect(() => parseOpenStep('<0f')).toThrow('Unterminated data');
+    });
+
+    it('junk after the plist', () => {
+      // These used to return the first value and ignore the rest
+      expect(() => parseOpenStep('{ a = b; } c')).toThrow('Junk after plist');
+      expect(() => parseOpenStep('(a) (b)')).toThrow('Junk after plist');
+      expect(() => parseOpenStep('<0a> b')).toThrow('Junk after plist');
+    });
+  });
+
+  describe('strings files', () => {
+    it('entries without braces', () => {
+      // This used to return just "greeting"
+      const strings = '/* Greeting */\n"greeting" = "Hello";\n\n"farewell" = "Bye \\U00e9";\n';
+      expect(parseOpenStep(strings)).toEqual({ greeting: 'Hello', farewell: 'Bye é' });
+      expect(parseOpenStep('a = b; c = (d);')).toEqual({ a: 'b', c: ['d'] });
+    });
+
+    it('key-only shorthand', () => {
+      expect(parseOpenStep('"OK"; "Cancel" = "Annuler";')).toEqual({ OK: 'OK', Cancel: 'Annuler' });
+    });
+
+    it('only comments and whitespace', () => {
+      expect(parseOpenStep('/* No strings yet */\n')).toEqual({});
+      expect(parseOpenStep(' \n')).toEqual({});
+      expect(() => parseOpenStep('')).toThrow('Unexpected end of input');
+    });
+
+    it('line comments end at \\r, U+2028 and U+2029', () => {
+      // A comment used to run to the end of the input, so these lost entries
+      expect(parseOpenStep('// Title\r"a" = "1";\r"b" = "2";\r')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\r"b" = "2";\r')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\r\n"b" = "2";\r\n')).toEqual({ a: '1', b: '2' });
+      expect(parseOpenStep('"a" = "1"; // note\u2028"b" = "2"; // note\u2029"c" = "3";')).toEqual({ a: '1', b: '2', c: '3' });
+    });
+
+    it('still a single string when nothing follows', () => {
+      expect(parseOpenStep(' "abc" // c\n')).toBe('abc');
+    });
+
+    it('errors in an entry', () => {
+      expect(() => parseOpenStep('"a" = "b"; "c" "d";')).toThrow("Expected '='");
+      expect(() => parseOpenStep('a = b; }')).toThrow();
+      expect(() => parseOpenStep('__proto__ = x;')).toThrow(/__proto__/);
     });
   });
 });

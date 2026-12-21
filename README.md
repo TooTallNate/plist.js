@@ -71,7 +71,9 @@ const obj = parse(input);
 buildBinary(obj); // 64-bit integers are preserved exactly
 ```
 
-Pass `{ bigint: false }` to always get a `number`, as in v5. Integers beyond 2^53 are then rounded. Note that `JSON.stringify()` throws on a `bigint`, so pass a replacer if a parsed plist may contain wide integers.
+Pass `{ bigint: false }` to always get a `number`, as in v5. Integers beyond 2^53 are then rounded.
+
+`JSON.stringify()` throws on a `bigint`, so pass [`jsonReplacer`](#jsonreplacer) when converting a parsed plist to JSON.
 
 ### OpenStep Plists
 
@@ -302,6 +304,33 @@ The techniques it uses:
 - **Define, don't assign:** implement `set` with a captured `Object.defineProperty`, so no setter on `Object.prototype` or `Array.prototype` runs. Plain assignment is safe, and much faster, when the key isn't `in` the prototype. (The default `set` already does this for dict keys.)
 
 Limits: a `Proxy` still runs its traps (`getPrototypeOf`, `ownKeys`, `getOwnPropertyDescriptor`), because JavaScript can't detect a Proxy. Operations cover how the library touches *values*; its own internals still use the built-ins of the moment, and so does xmlbuilder in the Node `build()`.
+
+### `jsonReplacer`
+
+A replacer for `JSON.stringify()` that can write any parsed plist. `JSON.stringify()` throws on a `bigint`, and writes a `Uint8Array` as `{"0":222,"1":173,…}`, so:
+
+- a `bigint` becomes a decimal string, which `JSON.parse()` reads back without losing precision (`BigInt(str)` turns it back into a `bigint`);
+- `<data>` (a `Uint8Array`, including a Node.js `Buffer`) becomes a base64 string, as in an XML plist;
+- everything else is unchanged, and a `Date` is already written as an ISO 8601 string.
+
+```ts
+import { parse, jsonReplacer } from 'plist';
+
+JSON.stringify(parse(xml), jsonReplacer);
+// {"Size":"18446744073709551615","Icon":"3q2+7w==","Modified":"2026-12-20T08:00:00.000Z"}
+```
+
+It works on any part of a parsed plist (`JSON.stringify(obj.Info, jsonReplacer)`), and never changes the parsed values themselves.
+
+### `createJsonReplacer(opts?)`
+
+Creates a replacer like `jsonReplacer`, with options:
+
+- **opts.bigint**: `'string'` (default) or `'number'`. With `'number'`, a `bigint` is written as an exact JSON number (`{"Size":18446744073709551615}`) using [`JSON.rawJSON()`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON). `createJsonReplacer()` throws if the runtime doesn't have `JSON.rawJSON()` (Node.js 20 and older). Note that `JSON.parse()` reads such a number back as a rounded `number`, so use this for consumers that read 64-bit integers exactly.
+
+```ts
+JSON.stringify(parse(xml), createJsonReplacer({ bigint: 'number' }));
+```
 
 ### `PlistValue`
 

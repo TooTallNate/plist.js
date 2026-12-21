@@ -10,6 +10,32 @@ export interface ParseOpenStepOptions {
   operations?: Partial<ParseOperations>;
 }
 
+function hexDigit(c: number): number {
+  if (c >= 0x30 && c <= 0x39) return c - 0x30; // 0-9
+  if (c >= 0x41 && c <= 0x46) return c - 0x37; // A-F
+  if (c >= 0x61 && c <= 0x66) return c - 0x57; // a-f
+  return -1;
+}
+
+/** The line ends CoreFoundation ends a `//` comment at */
+function isLineEnd(c: number): boolean {
+  return c === 0x0a || c === 0x0d || c === 0x2028 || c === 0x2029;
+}
+
+/** The whitespace CoreFoundation allows between bytes in `<data>` */
+function isDataWhitespace(c: number): boolean {
+  return c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0d || c === 0x2028 || c === 0x2029;
+}
+
+const CONTROL_ESCAPES: Record<string, string> = {
+  a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v',
+};
+
+/** Characters 0x80 to 0xFF of the NeXTSTEP encoding, which octal escapes use */
+const NEXTSTEP =
+  '\u00a0ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖÙÚÛÜÝÞµ×÷©¡¢£⁄¥ƒ§¤’“«‹›ﬁﬂ®–†‡·¦¶•‚„”»…‰¬¿' +
+  '¹ˋ´ˆ˜¯˘˙¨²˚¸³˝˛ˇ—±¼½¾àáâãäåçèéêëìÆíªîïðñŁØŒºòóôõöæùúûıüýłøœßþÿ\ufffd\ufffd';
+
 /** Values are created through `ops`, and never inspected */
 class OpenStepParser {
   input: string;
@@ -46,8 +72,9 @@ class OpenStepParser {
         this.input[this.pos + 1] === '/'
       ) {
         this.pos += 2;
-        const end = this.input.indexOf('\n', this.pos);
-        this.pos = end === -1 ? this.input.length : end + 1;
+        while (this.pos < this.input.length && !isLineEnd(this.input.charCodeAt(this.pos))) {
+          this.pos++;
+        }
         continue;
       }
       break;
@@ -87,25 +114,58 @@ class OpenStepParser {
     return key;
   }
 
+  /**
+   * Like CoreFoundation, a plist whose top level is a string followed by more
+   * input is read again as a strings file: dictionary entries without braces.
+   * Anything after another top-level value is an error.
+   */
+  parseTopLevel(): unknown {
+    this.skipWhitespaceAndComments();
+    // Only whitespace and comments, as in an empty .strings file
+    if (this.input.length > 0 && this.pos >= this.input.length) {
+      return this.ops.createDict();
+    }
+    const isString = !'{(<'.includes(this.input[this.pos]);
+    const value = this.parseValue();
+    this.skipWhitespaceAndComments();
+    if (this.pos >= this.input.length) return value;
+    if (!isString) throw new Error(`Junk after plist at position ${this.pos}`);
+    this.pos = 0;
+    return this.parseDictContent();
+  }
+
   parseDict(): unknown {
     this.pos++; // skip {
+    return this.parseDictContent('}');
+  }
+
+  /** Entries up to `end`, or up to the end of the input when there is none */
+  parseDictContent(end?: string): unknown {
     const obj = this.ops.createDict();
     while (true) {
       this.skipWhitespaceAndComments();
-      if (this.pos >= this.input.length)
-        throw new Error('Unterminated dictionary');
-      if (this.input[this.pos] === '}') {
+      if (this.pos >= this.input.length) {
+        if (end) throw new Error('Unterminated dictionary');
+        return obj;
+      }
+      if (this.input[this.pos] === end) {
         this.pos++;
         return obj;
       }
       const key = this.parseKey();
       this.skipWhitespaceAndComments();
-      if (this.pos >= this.input.length || this.input[this.pos] !== '=')
-        throw new Error(
-          `Expected '=' after key "${key}" at position ${this.pos}`
-        );
-      this.pos++; // skip =
-      const value = this.parseValue();
+      let value: unknown;
+      if (!end && this.input[this.pos] === ';') {
+        // The strings file shorthand: `"key";` is `"key" = "key";`
+        value = this.ops.fromPrimitive(key);
+      } else {
+        if (this.pos >= this.input.length || this.input[this.pos] !== '=')
+          throw new Error(
+            `Expected '=' after key "${key}" at position ${this.pos}`
+          );
+        this.pos++; // skip =
+        value = this.parseValue();
+      }
       this.ops.set(obj, key, value);
       this.skipWhitespaceAndComments();
       if (this.pos < this.input.length && this.input[this.pos] === ';') {
@@ -148,25 +208,36 @@ class OpenStepParser {
     }
   }
 
+  /**
+   * Like CoreFoundation's `parsePlistData()`: each byte is two adjacent hex
+   * digits, whitespace may only appear between bytes, and anything else is an
+   * error rather than silently becoming a zero byte.
+   */
   parseData(): Uint8Array {
-    this.pos++; // skip <
-    let hex = '';
-    while (this.pos < this.input.length) {
-      const ch = this.input[this.pos];
-      if (ch === '>') {
-        this.pos++;
-        // Parse hex pairs
-        const clean = hex.replace(/\s+/g, '');
-        const bytes = new Uint8Array(clean.length / 2);
-        for (let i = 0; i < clean.length; i += 2) {
-          bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
+    const { input } = this;
+    const start = ++this.pos; // skip <
+    const end = input.indexOf('>', start);
+    if (end === -1) throw new Error('Unterminated data');
+    const bytes = new Uint8Array((end - start) >> 1);
+    let length = 0;
+    let pos = start;
+    while (pos < end) {
+      const high = hexDigit(input.charCodeAt(pos));
+      if (high !== -1) {
+        const low = pos + 1 < end ? hexDigit(input.charCodeAt(pos + 1)) : -1;
+        if (low === -1) {
+          throw new Error(`Malformed data at position ${pos}: uneven number of hex digits`);
         }
-        return bytes;
+        bytes[length++] = (high << 4) | low;
+        pos += 2;
+      } else if (isDataWhitespace(input.charCodeAt(pos))) {
+        pos++;
+      } else {
+        throw new Error(`Malformed data at position ${pos}: invalid hex digit`);
       }
-      hex += ch;
-      this.pos++;
     }
-    throw new Error('Unterminated data');
+    this.pos = end + 1;
+    return length === bytes.length ? bytes : bytes.slice(0, length);
   }
 
   parseQuotedString(): string {
@@ -178,17 +249,7 @@ class OpenStepParser {
         this.pos++;
         if (this.pos >= this.input.length)
           throw new Error('Unterminated string escape');
-        const esc = this.input[this.pos];
-        switch (esc) {
-          case '"': result += '"'; break;
-          case '\\': result += '\\'; break;
-          case 'n': result += '\n'; break;
-          case 't': result += '\t'; break;
-          case 'r': result += '\r'; break;
-          case '0': result += '\0'; break;
-          default: result += esc; break;
-        }
-        this.pos++;
+        result += this.parseEscape();
         continue;
       }
       if (ch === '"') {
@@ -199,6 +260,21 @@ class OpenStepParser {
       this.pos++;
     }
     throw new Error('Unterminated string');
+  }
+
+  /** Reads the escape after a backslash like CoreFoundation does */
+  parseEscape(): string {
+    const numeric = /U([\da-fA-F]{1,4})|[0-7]{1,3}/y;
+    numeric.lastIndex = this.pos;
+    const match = numeric.exec(this.input);
+    if (match) {
+      this.pos = numeric.lastIndex;
+      if (match[1]) return String.fromCharCode(parseInt(match[1], 16));
+      const code = parseInt(match[0], 8) & 0xff;
+      return code < 0x80 ? String.fromCharCode(code) : NEXTSTEP[code - 0x80];
+    }
+    const ch = this.input[this.pos++];
+    return CONTROL_ESCAPES[ch] ?? ch;
   }
 
   parseUnquotedString(): string {
@@ -221,8 +297,9 @@ class OpenStepParser {
 }
 
 /**
- * Parses an OpenStep/ASCII plist string into a plist value. OpenStep plists
- * have no integer type, so the result never contains a `bigint`.
+ * Parses an OpenStep/ASCII plist string, or a `.strings` file, into a plist
+ * value. OpenStep plists have no integer type, so the result never contains a
+ * `bigint`.
  */
 export function parseOpenStep(
   input: string,
@@ -231,5 +308,5 @@ export function parseOpenStep(
 export function parseOpenStep(input: string, opts?: ParseOpenStepOptions): PlistValueWithoutBigInt;
 export function parseOpenStep(input: string, opts?: ParseOpenStepOptions): unknown {
   const parser = new OpenStepParser(input, mergeOperations(defaultParseOperations, opts?.operations));
-  return parser.parseValue();
+  return parser.parseTopLevel();
 }

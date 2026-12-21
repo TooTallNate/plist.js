@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import Editor from "@monaco-editor/react";
-import { parse, build, buildBinary } from "plist";
+import { parse, build, buildBinary, createJsonReplacer, jsonReplacer } from "plist";
 import { Button } from "./components/ui/button";
 import { Badge } from "./components/ui/badge";
 import { Tabs } from "./components/ui/tabs";
@@ -11,10 +11,22 @@ const OUTPUT_TABS = ["JSON", "XML", "Binary (hex)"] as const;
 const FORMATS = ["Auto-detect", "XML", "Binary", "OpenStep"] as const;
 type Format = (typeof FORMATS)[number];
 
-function replacer(_key: string, value: unknown) {
-  if (value instanceof Uint8Array) {
-    const b64 = btoa(String.fromCharCode(...value));
-    return `<base64>${b64.length > 40 ? b64.slice(0, 40) + "…" : b64}`;
+const hasRawJSON = typeof (JSON as { rawJSON?: unknown }).rawJSON === "function";
+
+// Show integers too wide for a number as exact JSON numbers where the browser
+// has JSON.rawJSON(), and as strings elsewhere. <data> is shown as base64.
+const replacer = hasRawJSON ? createJsonReplacer({ bigint: "number" }) : jsonReplacer;
+
+// Read those wide integers back as exact bigints when building, using the
+// source text JSON.parse() passes to revivers alongside JSON.rawJSON().
+function reviver(_key: string, value: unknown, context?: { source?: string }) {
+  if (
+    typeof value === "number" &&
+    !Number.isSafeInteger(value) &&
+    context?.source !== undefined &&
+    /^-?\d+$/.test(context.source)
+  ) {
+    return BigInt(context.source);
   }
   return value;
 }
@@ -89,7 +101,7 @@ export default function App() {
   const handleBuild = useCallback(() => {
     setError(null);
     try {
-      const obj = JSON.parse(jsonOutput);
+      const obj = JSON.parse(jsonOutput, reviver);
       const xml = build(obj);
       setInputValue(xml);
       setInputTab("Editor");
