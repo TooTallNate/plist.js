@@ -7,9 +7,11 @@ import { parseXmlReal } from './xml-real.js';
 import { parseXmlInteger } from './xml-integer.js';
 import { decodeBase64 } from './base64.js';
 import { assertSafeKey } from './safe-key.js';
+import { decodeText } from './decode-text.js';
 
 const TEXT_NODE = 3;
 const CDATA_NODE = 4;
+const PROCESSING_INSTRUCTION_NODE = 7;
 const COMMENT_NODE = 8;
 
 /**
@@ -20,6 +22,7 @@ function shouldIgnoreNode(node: Node): boolean {
   return (
     node.nodeType === TEXT_NODE ||
     node.nodeType === COMMENT_NODE ||
+    node.nodeType === PROCESSING_INSTRUCTION_NODE ||
     node.nodeType === CDATA_NODE
   );
 }
@@ -136,44 +139,70 @@ export function createParse(parseXml: XmlParser): ParseFunction {
  * operations.
  */
 function parseDocument(
-  xml: string | Uint8Array | ArrayBuffer,
+  input: string | Uint8Array | ArrayBuffer,
   opts: ParseOptions | undefined,
   parseXml: XmlParser,
 ): unknown {
   const bigint = opts?.bigint !== false;
   const operations = opts?.operations;
-  // Handle binary plist input
-  if (isArrayBuffer(xml)) {
-    return parseBinary(new Uint8Array(xml), { bigint, operations });
+
+  // Like CoreFoundation: binary first, then XML, then OpenStep
+  let text: string;
+  if (typeof input === 'string') {
+    if (input.startsWith('bplist')) {
+      return parseBinary(new TextEncoder().encode(input), { bigint, operations });
+    }
+    text = input;
+  } else {
+    const bytes = isArrayBuffer(input) ? new Uint8Array(input) : input;
+    if (!isUint8Array(bytes)) {
+      throw new TypeError('Expected a string, Uint8Array or ArrayBuffer');
+    }
+    if (startsWithBinaryMagic(bytes)) {
+      return parseBinary(bytes, { bigint, operations });
+    }
+    text = decodeText(bytes);
   }
-  if (isUint8Array(xml)) {
-    return parseBinary(xml, { bigint, operations });
-  }
-  if (typeof xml === 'string' && xml.startsWith('bplist')) {
-    const encoder = new TextEncoder();
-    return parseBinary(encoder.encode(xml), { bigint, operations });
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+
+  // An XML plist starts with `<`, after any whitespace. Anything else
+  // (`{`, `(`, a .strings file, a comment, a bare string) is OpenStep.
+  const start = text.search(/\S/);
+  if (start === -1 || text[start] !== '<') {
+    return parseOpenStep(text, { operations });
   }
 
-  // Detect OpenStep/ASCII plist format
-  if (typeof xml === 'string') {
-    const trimmed = xml.trimStart();
-    if (
-      (trimmed[0] === '{' || trimmed[0] === '(') &&
-      !trimmed.startsWith('<?xml') &&
-      !trimmed.startsWith('<!DOCTYPE') &&
-      !trimmed.startsWith('<plist')
-    ) {
-      return parseOpenStep(xml, { operations });
+  let root: Node | null;
+  try {
+    root = parseXml(text.slice(start)).documentElement as Node | null;
+  } catch (err) {
+    // Not XML after all, e.g. OpenStep `<0fbd77>` data. CoreFoundation
+    // re-parses the same text as OpenStep when the XML parser fails.
+    try {
+      return parseOpenStep(text, { operations });
+    } catch {
+      throw err;
     }
   }
-
-  const doc = parseXml(xml as string);
-  const root = doc.documentElement as Node | null;
+  const parser = new XmlPlistParser(bigint, mergeOperations(defaultParseOperations, operations));
+  // CoreFoundation reads any plist element as the root, not only <plist>
   invariant(
-    root !== null && root.nodeName === 'plist',
+    root !== null && (root.nodeName === 'plist' || PLIST_TAGS.has(root.nodeName)),
     'malformed document. First element should be <plist>',
   );
-  return new XmlPlistParser(bigint, mergeOperations(defaultParseOperations, operations)).parsePlist(root);
+  return root.nodeName === 'plist' ? parser.parsePlist(root) : parser.parseNode(root);
+}
+
+const PLIST_TAGS = new Set(['dict', 'array', 'string', 'key', 'integer', 'real', 'data', 'date', 'true', 'false']);
+
+/** Whether `bytes` starts with `bplist`, read without decoding the rest */
+function startsWithBinaryMagic(bytes: Uint8Array): boolean {
+  const magic = 'bplist';
+  if (bytes.length < magic.length) return false;
+  for (let i = 0; i < magic.length; i++) {
+    if (bytes[i] !== magic.charCodeAt(i)) return false;
+  }
+  return true;
 }
 
 /**
@@ -209,7 +238,8 @@ class XmlPlistParser {
       return '';
     }
 
-    const key = node.childNodes[0].nodeValue as string;
+    // all of its text and CDATA, like <string>
+    const key = textOf(node);
     assertSafeKey(key);
     return key;
   }
@@ -274,7 +304,7 @@ class XmlPlistParser {
       return ops.fromPrimitive(isEmptyNode(node) ? '' : textOf(node));
     } else if (node.nodeName === 'integer') {
       invariant(!isEmptyNode(node), 'Cannot parse "" as integer.');
-      return ops.fromPrimitive(parseXmlInteger(node.childNodes[0].nodeValue ?? '', this.bigint));
+      return ops.fromPrimitive(parseXmlInteger(textOf(node), this.bigint));
     } else if (node.nodeName === 'real') {
       invariant(!isEmptyNode(node), 'Cannot parse "" as real.');
       return ops.fromPrimitive(parseXmlReal(textOf(node)));

@@ -17,7 +17,10 @@ export function build(obj: PlistValue, opts?: BuildOptions): string;
 export function build(obj: unknown, opts: BuildOptions & { operations: Partial<BuildOperations> }): string;
 export function build(obj: unknown, opts?: BuildOptions): string {
   const headless = opts?.headless === true;
-  const createOptions: xmlbuilder.CreateOptions = { headless };
+  const createOptions: xmlbuilder.CreateOptions = {
+    headless,
+    writer: xmlbuilder.stringWriter({ writer: { element: writeElement } } as xmlbuilder.WriterOptions),
+  };
   if (opts?.invalidCharReplacement !== undefined) {
     createOptions.invalidCharReplacement = opts.invalidCharReplacement;
   }
@@ -35,6 +38,30 @@ export function build(obj: unknown, opts?: BuildOptions): string {
   // Pass through any additional options to xmlbuilder, and default `pretty` to `true`
   const { dateMilliseconds: _dateMilliseconds, operations: _operations, ...toStringOpts } = opts ?? {};
   return doc.end({ ...toStringOpts, pretty: opts?.pretty !== false });
+}
+
+type XmlWriterBase = {
+  _element(node: { name: string }, options: { allowEmpty?: boolean }, level: number): string;
+};
+
+/**
+ * Write an empty `<data>` as `<data></data>`: CoreFoundation rejects
+ * `<data/>` ("Encountered empty <data>"), while `<string/>` and `<key/>` are
+ * fine, so xmlbuilder's document-wide `allowEmpty` doesn't fit.
+ */
+function writeElement(
+  this: XmlWriterBase,
+  node: { name: string },
+  options: { allowEmpty?: boolean },
+  level: number,
+): string {
+  if (node.name !== 'data' || options.allowEmpty) return this._element(node, options, level);
+  options.allowEmpty = true;
+  try {
+    return this._element(node, options, level);
+  } finally {
+    options.allowEmpty = false;
+  }
 }
 
 /** Writes the elements into an `xmlbuilder` document, which escapes the text */
