@@ -14,3 +14,5 @@ export { buildBinary } from './build-binary.js';
 export type { BuildBinaryOptions } from './build-binary.js';
 export { defaultBuildOperations, defaultParseOperations } from './operations.js';
 export type { BuildOperations, ParseOperations } from './operations.js';
+export { createJsonReplacer, jsonReplacer } from './json.js';
+export type { JsonReplacerOptions } from './json.js';
