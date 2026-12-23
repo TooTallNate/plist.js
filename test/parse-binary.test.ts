@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { parseBinary, parse, buildBinary } from '../src/index.js';
+import { build, parseBinary, parse, buildBinary } from '../src/index.js';
 import type { PlistValue } from '../src/index.js';
 
 describe('parseBinary', () => {
@@ -197,6 +197,41 @@ describe('buildBinary roundtrip', () => {
 			empty_array: [] as PlistValue[],
 		};
 		expect(parseBinary(buildBinary(obj))).toEqual(obj);
+	});
+
+	it.each([
+		['undefined', undefined],
+		['a function', () => {}],
+		['a symbol', Symbol('skipped')],
+	])('should skip %s in dicts and arrays like build()', (_name, skipped) => {
+		const input = {
+			skipped,
+			name: 'Test',
+			list: [skipped, 'a', skipped, { b: skipped }],
+			last: skipped,
+		} as unknown as PlistValue;
+		const expected = { name: 'Test', list: ['a', {}] };
+		const binary = buildBinary(input);
+		// the skipped keys leave no unused objects behind
+		expect(binary).toEqual(buildBinary(expected));
+		expect(parseBinary(binary)).toEqual(expected);
+		expect(parse(build(input))).toEqual(expected);
+	});
+
+	it('should skip array holes like build()', () => {
+		// eslint-disable-next-line no-sparse-arrays
+		const input = [1, , 3] as PlistValue;
+		expect(parseBinary(buildBinary(input))).toEqual([1, 3]);
+		expect(parse(build(input))).toEqual([1, 3]);
+	});
+
+	it('should write a UID when the other keys of a CF$UID dictionary are skipped', () => {
+		const binary = buildBinary({ 'CF$UID': 5, extra: undefined } as unknown as PlistValue);
+		expect(binary).toEqual(buildBinary({ 'CF$UID': 5 }));
+	});
+
+	it('should still throw for undefined as the root', () => {
+		expect(() => buildBinary(undefined as unknown as PlistValue)).toThrow(TypeError);
 	});
 
 	it('should write a { UID } object as a normal dict', () => {

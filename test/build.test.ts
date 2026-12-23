@@ -157,6 +157,11 @@ describe('plist', () => {
       expect(xml).toBe(build({}));
     });
 
+    it('should skip functions and symbols with their key in dict', () => {
+      const xml = build({ foo() {}, bar: 'baz', qux: Symbol('qux') } as any);
+      expect(xml).toBe(build({ bar: 'baz' }));
+    });
+
     it('should skip null values in dict', () => {
       const xml = build({ foo: null });
       expect(xml).toBe(build({}));

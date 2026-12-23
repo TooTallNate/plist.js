@@ -20,8 +20,7 @@ const sample = {
   words: new Uint16Array([0x0102, 0x0304]).subarray(1),
   view: new DataView(new Uint8Array([9, 8, 7, 6]).buffer, 1, 2),
   array: [1, 'two', [3], { four: 4 }, null],
-  // (buildBinary() throws for undefined, so it isn't in here)
-  nested: { a: { b: { c: [] } }, skippedNull: null },
+  nested: { a: { b: { c: [] } }, skippedNull: null, skippedUndefined: undefined },
   uid: { CF$UID: 7 },
   notUid: { CF$UID: 'x' },
   nullProto: Object.assign(Object.create(null), { k: 'v' }),

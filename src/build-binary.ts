@@ -1,7 +1,7 @@
 import type { PlistValue } from './parse.js';
 import { BPLIST_MAGIC, EPOCH_2001 } from './bplist.js';
 import { isIntegerInRange, isIntegerNumber } from './integer.js';
-import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
+import { type BuildOperations, defaultBuildOperations, isSkippedType, mergeOperations } from './operations.js';
 
 /** Write an unsigned 1, 2 or 4 byte big-endian int */
 function writeSizedInt(view: DataView, offset: number, size: number, value: number): void {
@@ -83,15 +83,14 @@ function flattenObjects(root: unknown, ops: Readonly<BuildOperations>): ObjEntry
   }
 
   // The value is only inspected through `ops`
-  function visit(val: unknown): number {
-    const type = ops.typeOf(val);
+  function visit(val: unknown, type = ops.typeOf(val)): number {
     if (type === 'null') return addPrimitive(null);
     if (type === 'boolean' || type === 'number' || type === 'bigint' || type === 'string') {
       return addPrimitive(ops.toPrimitive(val));
     }
 
-    // undefined, symbols and functions go down the dict path, as they
-    // always have (`keysOf` throws for undefined)
+    // only the root can still be undefined, a symbol or a function here. They
+    // go down the dict path, as they always have (`keysOf` throws for undefined)
     const kind = type === 'object' ? ops.kindOf(val) : 'dict';
 
     if (kind === 'date') {
@@ -111,17 +110,30 @@ function flattenObjects(root: unknown, ops: Readonly<BuildOperations>): ObjEntry
       const idx = objects.length;
       const childRefs: number[] = [];
       objects.push({ kind: 'array', childRefs });
-      for (let i = 0, n = ops.lengthOf(val); i < n; i++) childRefs.push(visit(ops.get(val, i)));
+      for (let i = 0, n = ops.lengthOf(val); i < n; i++) {
+        const child = ops.get(val, i);
+        const childType = ops.typeOf(child);
+        if (!isSkippedType(childType)) childRefs.push(visit(child, childType));
+      }
       return idx;
     }
 
     // each value is read exactly once
-    const keys = ops.keysOf(val);
+    const allKeys = ops.keysOf(val);
+    const keys: string[] = [];
     const values: unknown[] = [];
-    for (let i = 0; i < keys.length; i++) values.push(ops.get(val, keys[i]));
+    const types: ReturnType<BuildOperations['typeOf']>[] = [];
+    for (let i = 0; i < allKeys.length; i++) {
+      const child = ops.get(val, allKeys[i]);
+      const childType = ops.typeOf(child);
+      if (isSkippedType(childType)) continue;
+      keys.push(allKeys[i]);
+      values.push(child);
+      types.push(childType);
+    }
 
     if (keys.length === 1 && keys[0] === 'CF$UID') {
-      const valueType = ops.typeOf(values[0]);
+      const valueType = types[0];
       if (valueType === 'number' || valueType === 'bigint') {
         const value = ops.toPrimitive(values[0]);
         const uid = typeof value === 'bigint' ? Number(value) : value;
@@ -139,7 +151,7 @@ function flattenObjects(root: unknown, ops: Readonly<BuildOperations>): ObjEntry
     const valueRefs: number[] = [];
     objects.push({ kind: 'dict', keyRefs, valueRefs });
     for (let i = 0; i < keys.length; i++) keyRefs.push(addPrimitive(keys[i]));
-    for (let i = 0; i < values.length; i++) valueRefs.push(visit(values[i]));
+    for (let i = 0; i < values.length; i++) valueRefs.push(visit(values[i], types[i]));
     return idx;
   }
 

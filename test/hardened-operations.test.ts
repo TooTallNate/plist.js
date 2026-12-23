@@ -149,17 +149,14 @@ describe('hardenedBuildOperations', () => {
 
       it('reads an array through descriptors only, and ignores inherited elements', () => {
         const log: string[] = [];
-        if (name !== 'buildBinary()') {
-          // a hole is undefined, which the XML builders skip (and
-          // buildBinary() throws for)
-          // eslint-disable-next-line no-sparse-arrays
-          const sparse = [1, , 3];
-          Object.defineProperty(Array.prototype, 1, { configurable: true, writable: true, value: 'inherited' });
-          try {
-            expect(fn({ a: sparse })).toEqual(fn({ a: [1, 3] }));
-          } finally {
-            delete (Array.prototype as unknown as Record<number, unknown>)[1];
-          }
+        // a hole is undefined, which the builders skip
+        // eslint-disable-next-line no-sparse-arrays
+        const sparse = [1, , 3];
+        Object.defineProperty(Array.prototype, 1, { configurable: true, writable: true, value: 'inherited' });
+        try {
+          expect(fn({ a: sparse })).toEqual(fn({ a: [1, 3] }));
+        } finally {
+          delete (Array.prototype as unknown as Record<number, unknown>)[1];
         }
         fn({ a: spy([1, 'x'], log) });
         expect(log.sort()).toEqual([

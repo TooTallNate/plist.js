@@ -104,6 +104,15 @@ export const defaultBuildOperations: Readonly<BuildOperations> = Object.freeze({
 } satisfies BuildOperations);
 
 /**
+ * Whether a value of this `typeOf` has no plist equivalent. The builders
+ * leave such a value out of an array, and leave it out of a dict with its
+ * key, like `JSON.stringify()` does for dicts.
+ */
+export function isSkippedType(type: ReturnType<BuildOperations['typeOf']>): boolean {
+  return type === 'undefined' || type === 'function' || type === 'symbol';
+}
+
+/**
  * Merges caller-provided overrides over the defaults. Iterating the default
  * keys (not the override's own keys) means a nullish member falls back to
  * the default, and inherited members (e.g. from a class instance) are used.
