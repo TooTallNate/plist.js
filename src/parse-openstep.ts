@@ -147,6 +147,7 @@ class OpenStepParser {
   /** Entries up to `end`, or up to the end of the input when there is none */
   parseDictContent(end?: string): unknown {
     const obj = this.ops.createDict();
+    let terminated = true; // whether the previous entry ended with a ;
     while (true) {
       this.skipWhitespaceAndComments();
       if (this.pos >= this.input.length) {
@@ -160,9 +161,10 @@ class OpenStepParser {
       const key = this.parseKey();
       this.skipWhitespaceAndComments();
       let value: unknown;
-      if (this.input[this.pos] === ';') {
+      if (terminated && this.input[this.pos] === ';') {
         // Like CoreFoundation, in any dict `"key";` is short for `"key" = "key";`.
-        // It's mostly used in strings files.
+        // It's mostly used in strings files. Not after an entry without a `;`:
+        // `{ a = b c; }` is an error, not `{ a = b; c; }`.
         value = this.ops.fromPrimitive(key);
       } else {
         if (this.pos >= this.input.length || this.input[this.pos] !== '=')
@@ -174,9 +176,8 @@ class OpenStepParser {
       }
       this.ops.set(obj, key, value);
       this.skipWhitespaceAndComments();
-      if (this.pos < this.input.length && this.input[this.pos] === ';') {
-        this.pos++;
-      }
+      terminated = this.input[this.pos] === ';';
+      if (terminated) this.pos++;
     }
   }
 
