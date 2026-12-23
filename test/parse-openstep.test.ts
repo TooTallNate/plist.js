@@ -164,6 +164,11 @@ describe('parseOpenStep', () => {
     expect(() => parseOpenStep('{<00>;}')).toThrow('Invalid plist dictionary key');
     expect(() => parseOpenStep('{a;')).toThrow('Unterminated dictionary');
     expect(() => parseOpenStep('{a;;}')).toThrow();
+    // An unquoted value with a space isn't a value and a shorthand key
+    expect(() => parseOpenStep('{ CFBundleName = My App; }')).toThrow(`Expected '=' after key "App"`);
+    expect(() => parseOpenStep('{ a = "b" "c"; }')).toThrow("Expected '='");
+    expect(() => parseOpenStep('{ a = (b) c; }')).toThrow("Expected '='");
+    expect(() => parseOpenStep('{ a = { b = c d; }; }')).toThrow("Expected '='");
     // plutil accepts this one, but plist.js rejects __proto__ keys on purpose
     expect(() => parseOpenStep('{__proto__;}')).toThrow(/__proto__/);
   });
@@ -300,6 +305,7 @@ describe('parseOpenStep', () => {
 
     it('errors in an entry', () => {
       expect(() => parseOpenStep('"a" = "b"; "c" "d";')).toThrow("Expected '='");
+      expect(() => parseOpenStep('"a" = "b" "c";')).toThrow("Expected '='");
       expect(() => parseOpenStep('a = b; }')).toThrow();
       expect(() => parseOpenStep('__proto__ = x;')).toThrow(/__proto__/);
     });
