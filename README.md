@@ -143,6 +143,10 @@ const data = buildBinary({
 writeFileSync('Info.plist', data);
 ```
 
+### Values Without a Plist Type
+
+`build()` and `buildBinary()` skip `undefined`, functions and symbols inside objects (with their key) and arrays. XML plists have no null, so `build()` skips `null` too; `buildBinary()` writes it as a binary null.
+
 ## Type Mapping
 
 | Plist Type | JavaScript Type |

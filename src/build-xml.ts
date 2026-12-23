@@ -1,6 +1,6 @@
 import { encodeBase64 } from './base64.js';
 import { isIntegerNumber } from './integer.js';
-import type { BuildOperations } from './operations.js';
+import { type BuildOperations, isSkippedType } from './operations.js';
 import { formatXmlDate } from './xml-date.js';
 import { formatXmlInteger } from './xml-integer.js';
 
@@ -98,7 +98,7 @@ export function writeXmlValue(
       for (let i = 0; i < keys.length; i++) {
         const child = ops.get(value, keys[i]);
         const type = ops.typeOf(child);
-        if (type === 'undefined' || type === 'null') continue;
+        if (type === 'null' || isSkippedType(type)) continue;
         writer.text('key', keys[i]);
         writeXmlValue(child, writer, ops, dateMilliseconds);
       }
