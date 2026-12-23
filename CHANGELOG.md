@@ -1,5 +1,12 @@
 # plist
 
+## 6.0.2
+
+### Patch Changes
+
+- 6bf0f6f: `buildBinary()` now skips `undefined` inside objects and arrays, like `build()` does. Before, an object with an unset optional property, like `{ name: 'App', icon: undefined }`, threw "Cannot convert undefined or null to object". Functions and symbols are skipped by both builders too. In an object, `build()` used to write only their `<key>`, which made a file that no parser can read, and `buildBinary()` wrote them as an empty dictionary.
+- c28de69: `parseOpenStep()` throws again when an unquoted value has a space, like `{ CFBundleName = My App; }`. Since 6.0.1 the rest of the value was read as a `key;` shorthand, so this returned `{ CFBundleName: 'My', App: 'App' }`. The shorthand now needs a `;` before it (or the start of the dict), like in macOS `plutil`.
+
 ## 6.0.1
 
 ### Patch Changes
