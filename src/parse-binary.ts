@@ -123,6 +123,13 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
     }
   }
 
+  /** Like `claim()`, for ints and dates, which aren't charged to the budget */
+  function checkBounds(offset: number, byteLength: number): void {
+    if (byteLength > objectAreaEnd - offset) {
+      throw new Error('Invalid binary plist: object extends past object area');
+    }
+  }
+
   function readRef(offset: number): number {
     const ref = readSizedInt(view, offset, objectRefSize);
     if (ref >= numObjects) {
@@ -246,6 +253,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
 
       case 0x1: { // int
         const byteCount = 1 << size;
+        if (byteCount <= 16) checkBounds(offset, byteCount);
         if (byteCount <= 4) {
           return ops.fromPrimitive(readSizedInt(view, offset, byteCount));
         }
@@ -271,6 +279,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
       }
 
       case 0x3: { // date
+        checkBounds(offset, 8);
         const timestamp = view.getFloat64(offset);
         return ops.createDate(timestamp * 1000 + EPOCH_2001);
       }

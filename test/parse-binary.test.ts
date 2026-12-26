@@ -453,6 +453,17 @@ describe('fixture files', () => {
 			expect(() => parseBinary(rawBplist([[marker, 0, 0]]))).toThrow(/past object area/);
 		});
 
+		it.each([0x10, 0x11, 0x12, 0x13, 0x14])('rejects a truncated binary int with marker %i', marker => {
+			const payload = new Array((1 << (marker & 0xf)) - 1).fill(0);
+			expect(() => parseBinary(rawBplist([[marker, ...payload]]))).toThrow(/past object area/);
+			expect(parseBinary(rawBplist([[marker, ...payload, 7]]))).toBe(7);
+		});
+
+		it('rejects a truncated binary date', () => {
+			expect(() => parseBinary(rawBplist([[0x33, 0, 0, 0, 0, 0, 0, 0]]))).toThrow(/past object area/);
+			expect(parseBinary(rawBplist([[0x33, 0, 0, 0, 0, 0, 0, 0, 0]]))).toEqual(new Date('2001-01-01T00:00:00Z'));
+		});
+
 		it('should reject circular references', () => {
 			expect(() => parseBinary(rawBplist([[0xa1, 0]]))).toThrow(/circular/);
 			expect(() => parseBinary(rawBplist([[0xa1, 1], [0xa1, 0]]))).toThrow(/circular/);
