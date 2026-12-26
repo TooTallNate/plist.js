@@ -1,5 +1,5 @@
 import type { PlistValue } from './parse.browser.js';
-import { type BuildOptions, type XmlTextTag, type XmlWriter, writeXmlValue } from './build-xml.js';
+import { type BuildOptions, INVALID_XML_CHARS, type XmlTextTag, type XmlWriter, writeXmlValue } from './build-xml.js';
 import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 export type { BuildOptions } from './build-xml.js';
@@ -7,8 +7,6 @@ export type { BuildOptions } from './build-xml.js';
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>';
 const DOCTYPE =
   '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
-const INVALID_XML_CHARS =
-  /[\0-\x08\x0B\f\x0E-\x1F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g;
 
 /**
  * Generate an XML plist string from the input object `obj`.
