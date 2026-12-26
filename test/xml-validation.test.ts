@@ -34,3 +34,31 @@ describe.each([
       .toEqual(new Date('0000-12-30T00:00:00.123Z'));
   });
 });
+
+describe('browser parse() of broken XML', () => {
+  // A browser's DOMParser returns a document with a <parsererror> instead of
+  // throwing. These are the documents that Chrome returns.
+  const stubDOMParser = (result: string) =>
+    vi.stubGlobal('DOMParser', class {
+      parseFromString = () => new DOMParser().parseFromString(result, 'text/xml');
+    });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('throws the error instead of reading the part before it', () => {
+    stubDOMParser(
+      '<string><parsererror xmlns="http://www.w3.org/1999/xhtml"><h3>This page contains the following errors:</h3>' +
+      '<div>error on line 1 at column 12: Unexpected end of stream: still inside the root element</div>' +
+      '<h3>Below is a rendering of the page up to the first error.</h3></parsererror></string>',
+    );
+    expect(() => parseBrowser('<string>abc')).toThrow(/Invalid XML: .*line 1 at column 12/);
+  });
+
+  it('falls back to OpenStep, like the Node build', () => {
+    stubDOMParser(
+      '<html xmlns="http://www.w3.org/1999/xhtml"><body><parsererror><h3>This page contains the following errors:</h3>' +
+      '<div>error on line 1 at column 3: Unexpected token inside qualified name: 0</div>' +
+      '<h3>Below is a rendering of the page up to the first error.</h3></parsererror></body></html>',
+    );
+    expect(parseBrowser('<0fbd77>')).toEqual(new Uint8Array([0x0f, 0xbd, 0x77]));
+  });
+});
