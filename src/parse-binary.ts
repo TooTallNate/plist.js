@@ -272,7 +272,9 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
 
       case 0x3: { // date
         const timestamp = view.getFloat64(offset);
-        return ops.createDate(timestamp * 1000 + EPOCH_2001);
+        // Seconds times 1000 can end up just beside the whole millisecond that
+        // was written, and `new Date()` drops the fraction
+        return ops.createDate(Math.round(timestamp * 1000) + EPOCH_2001);
       }
 
       case 0x4: { // data
