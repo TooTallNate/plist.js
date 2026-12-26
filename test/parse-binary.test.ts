@@ -154,6 +154,13 @@ describe('buildBinary roundtrip', () => {
 		expect(parseBinary(buildBinary(null))).toBe(null);
 	});
 
+	it('should roundtrip every millisecond of a date', () => {
+		for (const start of ['1966-04-01T12:00:00Z', '1983-12-27T12:00:00Z', '2023-06-15T12:30:00Z']) {
+			const dates = Array.from({ length: 1000 }, (_, ms) => new Date(Date.parse(start) + ms));
+			expect(parseBinary(buildBinary(dates))).toEqual(dates);
+		}
+	});
+
 	it('should roundtrip dates', () => {
 		const d = new Date('2023-06-15T12:30:00.000Z');
 		const result = parseBinary(buildBinary(d)) as Date;
