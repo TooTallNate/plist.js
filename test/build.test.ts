@@ -78,6 +78,13 @@ describe('plist', () => {
       },
     );
 
+    it('should throw for an invalid Date, like buildBinary()', () => {
+      for (const value of [new Date(NaN), { a: 1, d: new Date('nope') }, [new Date(NaN)]]) {
+        expect(() => build(value)).toThrow(RangeError);
+        expect(() => buildBinary(value)).toThrow(RangeError);
+      }
+    });
+
     it('should create a plist XML date from a Date', () => {
       const xml = build(new Date('2010-02-08T21:41:23Z'));
       expect(xml).toBe(`<?xml version="1.0" encoding="UTF-8"?>
