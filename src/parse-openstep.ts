@@ -1,5 +1,6 @@
 import type { PlistValueWithoutBigInt } from './parse-xml.js';
 import { type ParseOperations, defaultParseOperations, mergeOperations } from './operations.js';
+import { assertDepth } from './depth.js';
 import { assertSafeKey } from './safe-key.js';
 
 export interface ParseOpenStepOptions {
@@ -86,14 +87,16 @@ class OpenStepParser {
     }
   }
 
-  parseValue(): unknown {
+  /** `depth` is the number of arrays and dictionaries the value is in */
+  parseValue(depth: number): unknown {
+    assertDepth(depth);
     this.skipWhitespaceAndComments();
     if (this.pos >= this.input.length) {
       throw new Error('Unexpected end of input');
     }
     const ch = this.input[this.pos];
-    if (ch === '{') return this.parseDict();
-    if (ch === '(') return this.parseArray();
+    if (ch === '{') return this.parseDict(depth);
+    if (ch === '(') return this.parseArray(depth);
     if (ch === '<') return this.ops.createData(this.parseData());
     return this.ops.fromPrimitive(this.parseString());
   }
@@ -131,21 +134,21 @@ class OpenStepParser {
       return this.ops.createDict();
     }
     const isString = !'{(<'.includes(this.input[this.pos]);
-    const value = this.parseValue();
+    const value = this.parseValue(0);
     this.skipWhitespaceAndComments();
     if (this.pos >= this.input.length) return value;
     if (!isString) throw new Error(`Junk after plist at position ${this.pos}`);
     this.pos = 0;
-    return this.parseDictContent();
+    return this.parseDictContent(0);
   }
 
-  parseDict(): unknown {
+  parseDict(depth: number): unknown {
     this.pos++; // skip {
-    return this.parseDictContent('}');
+    return this.parseDictContent(depth, '}');
   }
 
   /** Entries up to `end`, or up to the end of the input when there is none */
-  parseDictContent(end?: string): unknown {
+  parseDictContent(depth: number, end?: string): unknown {
     const obj = this.ops.createDict();
     let terminated = true; // whether the previous entry ended with a ;
     while (true) {
@@ -172,7 +175,7 @@ class OpenStepParser {
             `Expected '=' after key "${key}" at position ${this.pos}`
           );
         this.pos++; // skip =
-        value = this.parseValue();
+        value = this.parseValue(depth + 1);
       }
       this.ops.set(obj, key, value);
       this.skipWhitespaceAndComments();
@@ -181,7 +184,7 @@ class OpenStepParser {
     }
   }
 
-  parseArray(): unknown {
+  parseArray(depth: number): unknown {
     this.pos++; // skip (
     const arr = this.ops.createArray();
     let length = 0;
@@ -191,7 +194,7 @@ class OpenStepParser {
       return arr;
     }
     while (true) {
-      this.ops.set(arr, length++, this.parseValue());
+      this.ops.set(arr, length++, this.parseValue(depth + 1));
       this.skipWhitespaceAndComments();
       if (this.pos >= this.input.length)
         throw new Error('Unterminated array');
