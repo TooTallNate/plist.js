@@ -1,5 +1,15 @@
 # plist
 
+## 6.0.3
+
+### Patch Changes
+
+- b531444: `parseBinary()` no longer moves some dates by a millisecond. `1966-04-01T12:00:00.002Z` written by `buildBinary()` was read back as `1966-04-01T12:00:00.003Z`, because the seconds in the file times 1000 are not always a whole number and `Date` drops the fraction. This happened to about 1 in 120 dates with milliseconds before 1970, and to some up to 1983.
+- 4c3dc9b: `buildBinary()` now throws a `RangeError` for an invalid `Date`, like `build()` already does. Before, it wrote the date as `NaN`: macOS `plutil` converts that to `2001-01-01T00:00:00Z`, and Python's `plistlib` can't read the file at all.
+- 0e7f642: `parseBinary()` now rejects a truncated integer or date, like it already does for a real, string or UID. Before, it read on into the offset table and returned a wrong value: a file ending in a 4-byte integer with only one byte, `01`, was read as `17301504`. CoreFoundation rejects such files too.
+- 5e34978: The browser `parse()` now notices when the browser's `DOMParser` reports broken XML, which it does with a `<parsererror>` element instead of an exception. A cut-off `<string>abc` was read without an error in Chrome and Safari and now throws, and broken XML throws the parser's message with the line and column instead of "Invalid PLIST tag parsererror". OpenStep `<data>` at the top level, like `<0fbd77>`, is read like in Node.js instead of throwing "malformed document".
+- 7b67f4c: `build()` with `invalidCharReplacement` no longer replaces the character before an unpaired low surrogate too. `'a\uDC00b'` with `'?'` was written as `?b` and is now `a?b`. After an escaped character this made broken XML: `'R&\uDC00D'` was written as `R&amp?D`.
+
 ## 6.0.2
 
 ### Patch Changes
