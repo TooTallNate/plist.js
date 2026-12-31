@@ -199,7 +199,11 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
   function parseKey(index: number): string {
     const objOffset = offsets[index];
     const cached = stringCache.get(objOffset);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      // The same string object may have been read as a value first, unchecked
+      assertSafeKey(cached);
+      return cached;
+    }
     const marker = view.getUint8(objOffset);
     const type = marker >> 4;
     if (type !== 0x5 && type !== 0x6) {

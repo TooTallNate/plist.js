@@ -12,6 +12,33 @@ describe('parseBinary', () => {
 		expect(() => parseBinary(buf)).toThrow(/__proto__/);
 	});
 
+	it('should throw for a __proto__ key that was read as a value first', () => {
+		// An array of the string "__proto__" and a dict that uses the same
+		// string object as its key, with 1-byte offsets and refs
+		const rawBplist = (str: number[]) => {
+			const objects = [[0xa2, 1, 2], str, [0xd1, 1, 3], [0x09]];
+			const bytes = [...'bplist00'].map((c) => c.charCodeAt(0));
+			const offsets: number[] = [];
+			for (const obj of objects) {
+				offsets.push(bytes.length);
+				bytes.push(...obj);
+			}
+			const offsetTableOffset = bytes.length;
+			bytes.push(...offsets);
+			const u64 = (n: number) => [0, 0, 0, 0, 0, 0, 0, n];
+			bytes.push(0, 0, 0, 0, 0, 0, 1, 1, ...u64(objects.length), ...u64(0), ...u64(offsetTableOffset));
+			return new Uint8Array(bytes);
+		};
+		const ascii = [0x59, ...[...'__proto__'].map((c) => c.charCodeAt(0))];
+		const utf16 = [0x69, ...[...'__proto__'].flatMap((c) => [0, c.charCodeAt(0)])];
+		for (const str of [ascii, utf16]) {
+			expect(() => parseBinary(rawBplist(str))).toThrow(/__proto__/);
+		}
+		// The same file with an ordinary key still parses
+		const ok = [0x53, ...[...'key'].map((c) => c.charCodeAt(0))];
+		expect(parseBinary(rawBplist(ok))).toEqual(['key', { key: true }]);
+	});
+
 	it('should parse booleans', () => {
 		const plist = buildBinary([true, false]);
 		expect(parseBinary(plist)).toEqual([true, false]);
