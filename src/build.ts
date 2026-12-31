@@ -1,6 +1,6 @@
 import xmlbuilder from 'xmlbuilder';
 import type { PlistValue } from './parse.js';
-import { type BuildOptions, type XmlWriter, writeXmlValue } from './build-xml.js';
+import { type BuildOptions, INVALID_XML_CHARS, type XmlWriter, writeXmlValue } from './build-xml.js';
 import { type BuildOperations, defaultBuildOperations, mergeOperations } from './operations.js';
 
 export type { BuildOptions } from './build-xml.js';
@@ -21,8 +21,13 @@ export function build(obj: unknown, opts?: BuildOptions): string {
     headless,
     writer: xmlbuilder.stringWriter({ writer: { element: writeElement } } as xmlbuilder.WriterOptions),
   };
-  if (opts?.invalidCharReplacement !== undefined) {
-    createOptions.invalidCharReplacement = opts.invalidCharReplacement;
+  const replacement = opts?.invalidCharReplacement;
+  if (replacement !== undefined) {
+    // xmlbuilder's own `invalidCharReplacement` also replaces the character
+    // before an unpaired low surrogate
+    createOptions.stringify = {
+      assertLegalChar: (text: string) => text.replace(INVALID_XML_CHARS, replacement),
+    } as xmlbuilder.XMLStringifier;
   }
 
   const doc = xmlbuilder.create('plist', createOptions);

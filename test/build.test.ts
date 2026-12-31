@@ -196,6 +196,20 @@ describe('plist', () => {
       expect(xml).toContain('<string>hello�world</string>');
     });
 
+    it('should only replace the invalid character itself', () => {
+      const replace = (text: string) => parse(build(text, { invalidCharReplacement: '?' }));
+
+      // an unpaired low surrogate, after a character, an escape or a whole pair
+      expect(replace('a\uDC00b')).toBe('a?b');
+      expect(replace('R&\uDC00D')).toBe('R&?D');
+      expect(replace('😀\uDC00')).toBe('😀?');
+      expect(replace('\uDC00\uDC00')).toBe('??');
+      // an unpaired high surrogate
+      expect(replace('a\uD83Db')).toBe('a?b');
+      expect(replace('\uD83D😀')).toBe('?😀');
+      expect(replace('😀')).toBe('😀');
+    });
+
     it('should omit XML declaration and DOCTYPE when headless is true', () => {
       const xml = build('test', { headless: true });
       expect(xml).toBe(`<plist version="1.0">

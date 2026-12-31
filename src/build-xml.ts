@@ -25,6 +25,12 @@ export interface BuildOptions {
   [key: string]: unknown;
 }
 
+/**
+ * The characters XML 1.0 can't hold. With the `u` flag, `\uD800-\uDFFF` only
+ * matches a surrogate without its other half, never half of a pair.
+ */
+export const INVALID_XML_CHARS = /[\0-\x08\x0B\f\x0E-\x1F\uFFFE\uFFFF\uD800-\uDFFF]/gu;
+
 /** An element holding text: `<string>`, `<key>`, `<integer>`, `<real>`, `<date>` or `<data>` */
 export type XmlTextTag = 'string' | 'key' | 'integer' | 'real' | 'date' | 'data';
 
