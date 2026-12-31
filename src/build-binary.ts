@@ -94,8 +94,11 @@ function flattenObjects(root: unknown, ops: Readonly<BuildOperations>): ObjEntry
     const kind = type === 'object' ? ops.kindOf(val) : 'dict';
 
     if (kind === 'date') {
+      const time = ops.timeOf(val);
+      // An invalid Date throws, as in build()
+      if (!Number.isFinite(time)) throw new RangeError('Invalid time value');
       const idx = objects.length;
-      objects.push({ kind: 'date', time: ops.timeOf(val) });
+      objects.push({ kind: 'date', time });
       return idx;
     }
 
