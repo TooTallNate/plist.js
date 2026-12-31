@@ -1,6 +1,7 @@
 import type { ParseOptions, PlistValue, PlistValueWithoutBigInt } from './parse-xml.js';
 import { BPLIST_MAGIC_PREFIX, EPOCH_2001 } from './bplist.js';
 import { toIntegerResult } from './integer.js';
+import { assertDepth } from './depth.js';
 import { assertSafeKey } from './safe-key.js';
 import { type ParseOperations, defaultParseOperations, mergeOperations } from './operations.js';
 
@@ -215,7 +216,9 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
     return key;
   }
 
-  function parseObject(index: number): unknown {
+  /** `depth` is the number of arrays and dictionaries the object is in */
+  function parseObject(index: number, depth: number): unknown {
+    assertDepth(depth);
     const objOffset = offsets[index];
     const cached = cache.get(objOffset);
     if (cached !== undefined || cache.has(objOffset)) return cached;
@@ -225,7 +228,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
     inProgress.add(objOffset);
     try {
       const marker = view.getUint8(objOffset);
-      const value = parseObjectUncached(objOffset, marker);
+      const value = parseObjectUncached(objOffset, marker, depth);
       // Date and data objects are mutable and cheap to recreate, so don't
       // share instances between references to avoid surprising aliasing
       const type = marker >> 4;
@@ -238,7 +241,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
     }
   }
 
-  function parseObjectUncached(objOffset: number, marker: number): unknown {
+  function parseObjectUncached(objOffset: number, marker: number, depth: number): unknown {
     readHeader(objOffset, marker);
     const type = marker >> 4;
     const size = headerSize;
@@ -314,7 +317,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
         const arr = ops.createArray();
         for (let i = 0; i < size; i++) {
           const ref = readRef(offset + i * objectRefSize);
-          ops.set(arr, i, parseObject(ref));
+          ops.set(arr, i, parseObject(ref, depth + 1));
         }
         return arr;
       }
@@ -329,7 +332,7 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
           const keyRef = readRef(offset + i * objectRefSize);
           const valRef = readRef(offset + (size + i) * objectRefSize);
           const key = parseKey(keyRef);
-          const value = parseObject(valRef);
+          const value = parseObject(valRef, depth + 1);
           if (seen.has(key)) continue;
           seen.add(key);
           ops.set(dict, key, value);
@@ -342,5 +345,5 @@ export function parseBinary(data: Uint8Array, opts?: ParseOptions): unknown {
     }
   }
 
-  return parseObject(topObject);
+  return parseObject(topObject, 0);
 }

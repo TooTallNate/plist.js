@@ -6,6 +6,7 @@ import { parseXmlDate } from './xml-date.js';
 import { parseXmlReal } from './xml-real.js';
 import { parseXmlInteger } from './xml-integer.js';
 import { decodeBase64 } from './base64.js';
+import { assertDepth } from './depth.js';
 import { assertSafeKey } from './safe-key.js';
 import { decodeText } from './decode-text.js';
 
@@ -227,7 +228,7 @@ class XmlPlistParser {
     if (children.length === 1) return this.parseNode(children[0]);
     const arr = this.ops.createArray();
     for (let i = 0; i < children.length; i++) {
-      this.ops.set(arr, i, this.parseNode(children[i]));
+      this.ops.set(arr, i, this.parseNode(children[i], 1));
     }
     return arr;
   }
@@ -244,7 +245,9 @@ class XmlPlistParser {
     return key;
   }
 
-  parseNode(node: Node): unknown {
+  /** `depth` is the number of arrays and dictionaries `node` is in */
+  parseNode(node: Node, depth = 0): unknown {
+    assertDepth(depth);
     const ops = this.ops;
     if (node.nodeName === 'plist') {
       // a nested <plist> is an array of its children
@@ -252,7 +255,7 @@ class XmlPlistParser {
       let length = 0;
       for (let i = 0; i < node.childNodes.length; i++) {
         if (!shouldIgnoreNode(node.childNodes[i])) {
-          ops.set(array, length++, this.parseNode(node.childNodes[i]));
+          ops.set(array, length++, this.parseNode(node.childNodes[i], depth + 1));
         }
       }
       return array;
@@ -276,7 +279,7 @@ class XmlPlistParser {
             node.childNodes[i].nodeName !== 'key',
             'Unexpected <key> while parsing <dict/>. Keys and values must alternate.',
           );
-          ops.set(dict, key!, this.parseNode(node.childNodes[i]));
+          ops.set(dict, key!, this.parseNode(node.childNodes[i], depth + 1));
         }
         counter += 1;
       }
@@ -294,7 +297,7 @@ class XmlPlistParser {
         const child = node.childNodes[i];
         // <null/> is skipped in arrays
         if (!shouldIgnoreNode(child) && child.nodeName !== 'null') {
-          ops.set(array, length++, this.parseNode(child));
+          ops.set(array, length++, this.parseNode(child, depth + 1));
         }
       }
       return array;
